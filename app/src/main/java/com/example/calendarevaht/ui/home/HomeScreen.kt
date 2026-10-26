@@ -428,7 +428,7 @@ private fun computeStatus(
         val day = ChronoUnit.DAYS.between(currentShift.start, today).toInt() + 1
         return TodayStatus(
             title = "Идёт вахта: $day/$total",
-            subtitle = "Осталось ${total - day} дн.",
+            subtitle = "Осталось ${total - day + 1} дн.", // <-- ВОТ ТУТ + 1
             progress = day.toFloat() / total
         )
     }
