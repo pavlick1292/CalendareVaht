@@ -25,11 +25,9 @@ data class CalendarUiState(
     val persons: List<Person> = emptyList(),
     val days: Map<LocalDate, List<ShiftEntry>> = emptyMap(),
     val workDaysMap: Map<LocalDate, WorkDayInfo> = emptyMap(),
-    val shiftHours: Int = 11
-) {
-    val mine: CycleTemplate? get() = templates.firstOrNull { it.isMine }
-    val other: CycleTemplate? get() = templates.firstOrNull { !it.isMine }
-}
+    val shiftHours: Int = 11,
+    val showOnlyMine: Boolean = false // НОВОЕ ПОЛЕ
+)
 
 class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     private val shiftPrefs = ShiftPreferences(app)
@@ -47,19 +45,31 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         reload(_state.value.year + delta)
     }
 
+    fun toggleShowOnlyMine() {
+        _state.value = _state.value.copy(showOnlyMine = !_state.value.showOnlyMine)
+        reload(_state.value.year)
+    }
+
     fun reload(year: Int = _state.value.year) {
         viewModelScope.launch {
             val templates = shiftPrefs.templates.first()
             val persons = shiftPrefs.persons.first()
             val settings = settingsPrefs.settings.first()
 
+            // Фильтруем шаблоны в зависимости от настройки
+            val activeTemplates = if (_state.value.showOnlyMine) {
+                templates.filter { it.isMine }.ifEmpty { templates }
+            } else {
+                templates
+            }
+
             val from = LocalDate.of(year, 1, 1)
             val to = LocalDate.of(year, 12, 31)
-            val queryFrom = from.minusMonths(13)
-            val queryTo = to.plusMonths(1)
+            val queryFrom = from.minusMonths(2)
+            val queryTo = to.plusMonths(2)
 
             val map = mutableMapOf<LocalDate, MutableList<ShiftEntry>>()
-            templates.forEach { t ->
+            activeTemplates.forEach { t ->
                 CycleCalculator.expandCycleToDays(t, queryFrom, queryTo).forEach { e ->
                     var d = e.start
                     while (!d.isAfter(e.end)) {
@@ -71,10 +81,9 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
-            // Передаем год! Теперь репозиторий скачает его, если надо.
             val workDaysMap = workCalendarRepo.getWorkDays(year)
 
-            _state.value = CalendarUiState(
+            _state.value = _state.value.copy(
                 year = year,
                 templates = templates,
                 persons = persons,
