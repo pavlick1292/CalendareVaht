@@ -26,7 +26,7 @@ data class CalendarUiState(
     val days: Map<LocalDate, List<ShiftEntry>> = emptyMap(),
     val workDaysMap: Map<LocalDate, WorkDayInfo> = emptyMap(),
     val shiftHours: Int = 11,
-    val showOnlyMine: Boolean = false // НОВОЕ ПОЛЕ
+    val showOnlyMine: Boolean = false // Вернули false по умолчанию
 )
 
 class CalendarViewModel(app: Application) : AndroidViewModel(app) {
@@ -56,17 +56,20 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
             val persons = shiftPrefs.persons.first()
             val settings = settingsPrefs.settings.first()
 
-            // Фильтруем шаблоны в зависимости от настройки
+            // Если фильтр включен, берем только isMine. Если нет - берем ВСЕ шаблоны.
             val activeTemplates = if (_state.value.showOnlyMine) {
-                templates.filter { it.isMine }.ifEmpty { templates }
+                val mine = templates.filter { it.isMine }
+                if (mine.isNotEmpty()) mine else templates
             } else {
                 templates
             }
 
             val from = LocalDate.of(year, 1, 1)
             val to = LocalDate.of(year, 12, 31)
-            val queryFrom = from.minusMonths(2)
-            val queryTo = to.plusMonths(2)
+
+            // Захватываем больше времени назад, чтобы калькулятор увидел все overrides
+            val queryFrom = from.minusMonths(12)
+            val queryTo = to.plusMonths(3)
 
             val map = mutableMapOf<LocalDate, MutableList<ShiftEntry>>()
             activeTemplates.forEach { t ->

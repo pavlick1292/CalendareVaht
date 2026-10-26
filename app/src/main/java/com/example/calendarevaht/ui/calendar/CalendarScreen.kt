@@ -38,25 +38,22 @@ fun CalendarScreen(
     val context = LocalContext.current
     var showExportDialog by remember { mutableStateOf(false) }
 
-    // Убрали Scaffold, используем просто Column
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
-        // --- ЕДИНАЯ ПАНЕЛЬ УПРАВЛЕНИЯ ---
+        // --- ПАНЕЛЬ УПРАВЛЕНИЯ ---
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // 1. Кнопка Назад
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
             }
 
-            // 2. Год с кнопками перелистывания
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.changeYear(-1) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
@@ -67,7 +64,6 @@ fun CalendarScreen(
                 }
             }
 
-            // 3. Переключатель "Все вахты"
             FilterChip(
                 selected = state.showOnlyMine,
                 onClick = { vm.toggleShowOnlyMine() },
@@ -90,7 +86,7 @@ fun CalendarScreen(
                     Card(
                         modifier = Modifier
                             .weight(1f)
-                            .aspectRatio(0.8f), // Пропорции карточки
+                            .aspectRatio(0.8f),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant
                         ),
@@ -112,7 +108,7 @@ fun CalendarScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp)) // Отступ между рядами месяцев
+            Spacer(Modifier.height(8.dp))
         }
 
         // --- ЛЕГЕНДА ПРАЗДНИКОВ ---
@@ -166,7 +162,6 @@ fun CalendarScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Кнопка экспорта
         Button(onClick = { showExportDialog = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Экспорт в PDF")
         }
@@ -179,7 +174,6 @@ fun CalendarScreen(
             onDismiss = { showExportDialog = false },
             onExport = { isLandscape, withStats ->
                 showExportDialog = false
-
                 val holidayNames = state.workDaysMap
                     .filter { it.value.type == DayType.PUBLIC_HOLIDAY }
                     .mapValues { it.value.holidayName ?: "Праздник" }
@@ -229,7 +223,7 @@ private fun MonthMiniGrid(
                     val dayIndex = row * 7 + col - leadingEmpty + 1
                     if (dayIndex in 1..totalDays) {
                         val date = yearMonth.atDay(dayIndex)
-                        val shifts = days[date].orEmpty()
+                        val shifts = days[date].orEmpty() // Вот тут берутся вахты
                         val info = workDaysMap[date]
 
                         val isToday = date == today
@@ -251,6 +245,19 @@ private fun MonthMiniGrid(
                                 .aspectRatio(0.85f),
                             contentAlignment = Alignment.Center
                         ) {
+                            // 1. НЕЙТРАЛЬНЫЙ ФОН ДЛЯ ДНЕЙ ВАХТЫ
+                            if (uniqueShiftColors.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), // Легкий серый/белый фон
+                                            shape = RoundedCornerShape(4.dp)
+                                        )
+                                )
+                            }
+
+                            // 2. Подсветка текущего дня
                             if (isToday) {
                                 Box(
                                     modifier = Modifier
@@ -259,6 +266,7 @@ private fun MonthMiniGrid(
                                 )
                             }
 
+                            // 3. Цифра дня
                             Text(
                                 text = dayIndex.toString(),
                                 fontSize = 11.sp,
@@ -268,13 +276,14 @@ private fun MonthMiniGrid(
                                 modifier = Modifier.align(Alignment.Center)
                             )
 
+                            // 4. ЦВЕТНАЯ ПОЛОСКА (Сделал толще и ниже)
                             if (uniqueShiftColors.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .fillMaxWidth(0.7f)
-                                        .height(2.dp)
-                                        .padding(bottom = 2.dp),
+                                        .fillMaxWidth(0.8f) // Ширина 80%
+                                        .height(3.dp)       // Толщина 3dp
+                                        .padding(bottom = 1.dp), // Отступ от края
                                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     uniqueShiftColors.forEach { color ->
