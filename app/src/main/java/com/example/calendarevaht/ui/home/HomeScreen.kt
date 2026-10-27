@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +76,7 @@ fun HomeScreen(
     val templates by vm.templates.collectAsState()
     val holidaysByYear by hvm.holidays.collectAsState()
     val weather by hvm.weather.collectAsState()
+    val showOnlyMine by hvm.showOnlyMine.collectAsState()   // ← фильтр
     val today = remember { LocalDate.now() }
     val isDarkTheme = isSystemInDarkTheme()
 
@@ -102,11 +104,16 @@ fun HomeScreen(
     val workDays by hvm.workDaysMap.collectAsState()
     val holidaysThisYear = holidaysByYear[currentMonth.year].orEmpty()
 
-    val events = remember(templates, currentMonth, today, holidaysThisYear) {
+    // Шаблоны, которые реально участвуют в отрисовке (с учётом фильтра)
+    val activeTemplates = remember(templates, showOnlyMine) {
+        if (showOnlyMine) templates.filter { it.isMine } else templates
+    }
+
+    val events = remember(activeTemplates, currentMonth, today, holidaysThisYear) {
         val monthStart = currentMonth.atDay(1)
         val monthEnd = currentMonth.atEndOfMonth()
 
-        upcomingEvents(templates, today.minusDays(365), today, holidaysThisYear, 100)
+        upcomingEvents(activeTemplates, today.minusDays(365), today, holidaysThisYear, 100)
             .filter { !it.date.isBefore(monthStart) && !it.date.isAfter(monthEnd) }
             .take(6)
     }
@@ -132,7 +139,7 @@ fun HomeScreen(
     val overridesHash = remember(templates) {
         templates.fold(0) { acc, t -> 31 * acc + t.overrides.hashCode() }
     }
-    val templatesHash = remember(templates) { templates.hashCode() }
+    val templatesHash = remember(activeTemplates) { activeTemplates.hashCode() }
 
     Column(
         modifier = Modifier
@@ -212,7 +219,7 @@ fun HomeScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // --- 3. Заголовок месяца ---
+        // --- 3. Заголовок месяца + подсказка + фильтр ---
         val monthNames = listOf(
             "ЯНВАРЬ", "ФЕВРАЛЬ", "МАРТ", "АПРЕЛЬ", "МАЙ", "ИЮНЬ",
             "ИЮЛЬ", "АВГУСТ", "СЕНТЯБРЬ", "ОКТЯБРЬ", "НОЯБРЬ", "ДЕКАБРЬ"
@@ -227,19 +234,44 @@ fun HomeScreen(
             IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
                 Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий месяц")
             }
-            Text(
-                text = monthTitle,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onOpenSummaryCalendar() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = monthTitle,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenSummaryCalendar() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                Text(
+                    text = "Нажмите на месяц — откроется годовой календарь",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+
             IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } }) {
                 Icon(Icons.Default.ChevronRight, contentDescription = "Следующий месяц")
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            FilterChip(
+                selected = showOnlyMine,
+                onClick = { hvm.toggleShowOnlyMine() },
+                label = { Text(if (showOnlyMine) "Моя" else "Все") }
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -251,9 +283,6 @@ fun HomeScreen(
             key = { page -> page }
         ) { page ->
             val month = startMonth.plusMonths(page.toLong())
-            val overridesHash = remember(templates) {
-                templates.fold(0) { acc, t -> acc * 31 + t.overrides.hashCode() }
-            }
 
             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
             val absOffset = pageOffset.absoluteValue
@@ -284,7 +313,7 @@ fun HomeScreen(
                     MonthGrid(
                         month = month,
                         today = today,
-                        templates = templates,
+                        templates = activeTemplates,
                         workDaysMap = workDays,
                         overridesHash = overridesHash,
                         templatesHash = templatesHash
@@ -295,7 +324,7 @@ fun HomeScreen(
 
         Spacer(Modifier.height(12.dp))
 
-                // --- 6. Праздники месяца ---
+        // --- 6. Праздники месяца ---
         if (holidaysThisMonth.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
@@ -343,7 +372,6 @@ fun HomeScreen(
                 }
             }
         }
-
 
         // --- 7. Ближайшие события ---
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
@@ -428,7 +456,7 @@ private fun computeStatus(
         val day = ChronoUnit.DAYS.between(currentShift.start, today).toInt() + 1
         return TodayStatus(
             title = "Идёт вахта: $day/$total",
-            subtitle = "Осталось ${total - day + 1} дн.", // <-- ВОТ ТУТ + 1
+            subtitle = "Осталось ${total - day + 1} дн.",
             progress = day.toFloat() / total
         )
     }
