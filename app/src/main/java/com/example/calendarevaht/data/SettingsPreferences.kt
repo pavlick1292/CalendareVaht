@@ -1,6 +1,7 @@
 package com.example.calendarevaht.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -11,7 +12,9 @@ data class AppSettings(
     val shiftPlace: String = "",
     val shiftHours: Int = 11,
     val latitude: Float? = null,
-    val longitude: Float? = null
+    val longitude: Float? = null,
+    val showOnlyMine: Boolean = false,
+    val showDayDetailsOnClick: Boolean = true // <--- НОВОЕ
 )
 
 class SettingsPreferences(private val context: Context) {
@@ -19,13 +22,17 @@ class SettingsPreferences(private val context: Context) {
     private val hoursKey = intPreferencesKey("shift_hours")
     private val latKey = floatPreferencesKey("shift_lat")
     private val lonKey = floatPreferencesKey("shift_lon")
+    private val showOnlyMineKey = booleanPreferencesKey("show_only_mine")
+    private val showDayDetailsKey = booleanPreferencesKey("show_day_details") // <--- НОВОЕ
 
     val settings = context.dataStore.data.map { prefs ->
         AppSettings(
             shiftPlace = prefs[placeKey] ?: "",
             shiftHours = prefs[hoursKey] ?: 11,
             latitude = prefs[latKey],
-            longitude = prefs[lonKey]
+            longitude = prefs[lonKey],
+            showOnlyMine = prefs[showOnlyMineKey] ?: false,
+            showDayDetailsOnClick = prefs[showDayDetailsKey] ?: true // <--- НОВОЕ
         )
     }
 
@@ -48,5 +55,13 @@ class SettingsPreferences(private val context: Context) {
 
     suspend fun saveHours(value: Int) {
         context.dataStore.edit { it[hoursKey] = value.coerceIn(1, 24) }
+    }
+
+    suspend fun setShowOnlyMine(value: Boolean) {
+        context.dataStore.edit { it[showOnlyMineKey] = value }
+    }
+
+    suspend fun setShowDayDetails(value: Boolean) { // <--- НОВОЕ
+        context.dataStore.edit { it[showDayDetailsKey] = value }
     }
 }

@@ -29,15 +29,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _weather = MutableStateFlow<WeatherInfo?>(null)
     val weather: StateFlow<WeatherInfo?> = _weather.asStateFlow()
 
-    // --- Фильтр "Моя/Все" ---
-    private val _showOnlyMine = MutableStateFlow(false)
-    val showOnlyMine: StateFlow<Boolean> = _showOnlyMine.asStateFlow()
-
-    fun toggleShowOnlyMine() {
-        _showOnlyMine.value = !_showOnlyMine.value
-    }
-
-    private val workCalendarRepo = WorkCalendarRepository(getApplication())
+        private val workCalendarRepo = WorkCalendarRepository(getApplication())
     val workDaysMap = MutableStateFlow<Map<LocalDate, WorkDayInfo>>(emptyMap())
 
     private var lastFetchTime = 0L

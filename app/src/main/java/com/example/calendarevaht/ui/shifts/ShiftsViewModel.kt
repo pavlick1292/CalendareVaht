@@ -2,6 +2,7 @@ package com.example.calendarevaht.ui.shifts
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import com.example.calendarevaht.widget.ShiftWidgetProvider
 import androidx.lifecycle.viewModelScope
 import com.example.calendarevaht.data.ShiftPreferences
 import com.example.calendarevaht.domain.CycleTemplate
@@ -44,12 +45,30 @@ class ShiftsViewModel(app: Application) : AndroidViewModel(app) {
     fun setForecastMonths(months: Int) {
         _forecastMonths.value = months.coerceIn(3, 36)
     }
+    fun addPersonWithShifts(fullName: String, position: String, isMe: Boolean, shiftIds: List<Long>) {
+        viewModelScope.launch {
+            var updatedPersons = persons.value
+            if (isMe) {
+                updatedPersons = updatedPersons.map { it.copy(isMe = false) }
+            }
+            val newId = (updatedPersons.maxOfOrNull { it.id } ?: 0L) + 1L
+            val newPerson = Person(id = newId, fullName = fullName, position = position, isMe = isMe)
+            prefs.savePersons(updatedPersons + newPerson)
+
+            val updatedTemplates = templates.value.map { t ->
+                if (t.id in shiftIds) t.copy(assignedPersonIds = t.assignedPersonIds + newId) else t
+            }
+            saveTemplates(updatedTemplates)
+            recalculateMineStatus()
+        }
+    }
 
     // === ВАХТЫ ===
 
     private suspend fun saveTemplates(list: List<CycleTemplate>) {
         _localTemplates.value = list
         prefs.saveTemplates(list)
+        ShiftWidgetProvider.refreshAll(getApplication())
     }
 
     fun add(template: CycleTemplate) {
@@ -169,6 +188,7 @@ class ShiftsViewModel(app: Application) : AndroidViewModel(app) {
             saveTemplates(updatedTemplates)
 
             recalculateMineStatus()
+            ShiftWidgetProvider.refreshAll(getApplication())
         }
     }
 

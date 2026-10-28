@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,7 +93,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onThemeChange(t) } // <-- Вызываем проброшенную функцию
+                            .clickable { onThemeChange(t) }
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -179,6 +180,38 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 14.sp
                 )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // --- КАЛЕНДАРЬ (НОВОЕ) ---
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Календарь", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Подробности дня", fontSize = 14.sp)
+                        Text(
+                            "Показывать плашку при нажатии на день в календаре",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.showDayDetailsOnClick,
+                        onCheckedChange = { vm.setShowDayDetails(it) }
+                    )
+                }
             }
         }
 

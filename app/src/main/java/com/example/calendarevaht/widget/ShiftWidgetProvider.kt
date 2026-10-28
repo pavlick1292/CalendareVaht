@@ -1,5 +1,5 @@
 package com.example.calendarevaht.widget
-import com.example.calendarevaht.R
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -7,23 +7,22 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Bundle
 import android.widget.RemoteViews
 import androidx.core.graphics.toColorInt
-import androidx.work.*
+import com.example.calendarevaht.BuildConfig
 import com.example.calendarevaht.MainActivity
+import com.example.calendarevaht.R
 import com.example.calendarevaht.data.ShiftPreferences
 import com.example.calendarevaht.domain.CycleCalculator
 import com.example.calendarevaht.domain.CycleTemplate
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.temporal.ChronoUnit
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 class ShiftWidgetProvider : AppWidgetProvider() {
 
@@ -32,7 +31,6 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        // goAsync() даёт нам время дочитать prefs, даже если процесс попытаются убить
         val pendingResult = goAsync()
         val appContext = context.applicationContext
 
@@ -41,11 +39,37 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 appWidgetIds.forEach { id ->
                     updateWidget(appContext, appWidgetManager, id)
                 }
-                scheduleDailyRefresh(appContext)
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    // Этот метод можно оставить пустым, так как высоту мы зафиксировали
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                updateWidget(context.applicationContext, appWidgetManager, appWidgetId)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetRefreshScheduler.init(context.applicationContext)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        WidgetRefreshScheduler.destroy(context.applicationContext)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -59,7 +83,18 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                     try {
                         val current = WidgetTheme.getTheme(appContext)
                         WidgetTheme.setTheme(appContext, WidgetTheme.nextTheme(current))
-                        refreshAll(appContext)   // suspend, дожидаемся
+                        refreshAll(appContext)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+            WidgetRefreshScheduler.ACTION_REFRESH -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        refreshAll(appContext)
+                        WidgetRefreshScheduler.init(appContext)
                     } finally {
                         pendingResult.finish()
                     }
@@ -69,11 +104,8 @@ class ShiftWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        // ВАЖНО: пакет с одним "a" — как namespace/applicationId
-        const val ACTION_THEME = "com.example.calendarevaht.widget.THEME"
-        private const val DAILY_WORK_NAME = "ShiftWidgetDailyRefresh"
+        val ACTION_THEME = "${BuildConfig.APPLICATION_ID}.widget.THEME"
 
-        /** Перерисовывает все экземпляры виджета. suspend — можно дождаться. */
         suspend fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
@@ -91,9 +123,11 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val templates = prefs.templates.first()
             val mine = templates.firstOrNull { it.isMine }
 
-            val result = calculateStatus(mine, LocalDate.now())
+            val today = LocalDate.now()
+            val result = calculateStatus(mine, today)
             val theme = WidgetTheme.getTheme(context)
 
+            // Так как виджет только один (узкий), грузим layout по теме
             val layoutId = when (theme) {
                 WidgetTheme.THEME_LIGHT -> R.layout.widget_light
                 WidgetTheme.THEME_TRANSPARENT -> R.layout.widget_transparent
@@ -102,6 +136,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, layoutId)
 
+            // 1. Основная цифра и подпись
             when {
                 result.daysToHome != null -> {
                     views.setTextViewText(R.id.widgetToWork, result.daysToHome.toString())
@@ -120,6 +155,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widgetTitle, result.title)
             views.setProgressBar(R.id.widgetProgress, 100, result.progress, false)
 
+            // 2. Цвета текста
             if (theme == WidgetTheme.THEME_LIGHT) {
                 views.setTextColor(R.id.widgetToWork, "#121212".toColorInt())
                 views.setTextColor(R.id.widgetLabelToWork, "#555555".toColorInt())
@@ -130,6 +166,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.widgetTitle, Color.WHITE)
             }
 
+            // 3. Клики
             val openIntent = Intent(context, MainActivity::class.java)
             val openPending = PendingIntent.getActivity(
                 context, 0, openIntent,
@@ -149,49 +186,16 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(widgetId, views)
         }
 
-        /**
-         * Планирует ежедневное обновление.
-         * UPDATE (а не KEEP) — чтобы при изменении интервала/constraints
-         * старое задание заменялось новым.
-         */
-        fun scheduleDailyRefresh(context: Context) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
-                .setRequiresBatteryNotLow(false)
-                .build()
-
-            val dailyWork = PeriodicWorkRequestBuilder<WidgetDailyWorker>(
-                24, TimeUnit.HOURS
-            )
-                .setConstraints(constraints)
-                .setInitialDelay(calculateInitialDelay(), TimeUnit.MILLISECONDS)
-                .build()
-
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                DAILY_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                dailyWork
-            )
-        }
-
-        /** Задержка до ближайшего 00:05 (чтобы виджет обновился сразу после полуночи). */
-        private fun calculateInitialDelay(): Long {
-            val now = LocalDateTime.now()
-            val next = now.toLocalDate().atTime(0, 5)
-            var delay = Duration.between(now, next).toMillis()
-            if (delay <= 0) delay += TimeUnit.DAYS.toMillis(1)
-            return delay
-        }
-
         private data class WidgetStatus(
             val daysToWork: Int?,
             val daysToHome: Int?,
             val title: String,
-            val progress: Int
+            val progress: Int,
+            val endDate: LocalDate?
         )
 
         private fun calculateStatus(template: CycleTemplate?, today: LocalDate): WidgetStatus {
-            if (template == null) return WidgetStatus(null, null, "Моя вахта", 0)
+            if (template == null) return WidgetStatus(null, null, "Моя вахта", 0, null)
 
             val horizon = today.plusDays(365)
             val entries = CycleCalculator.expandCycleToDays(
@@ -201,12 +205,13 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val currentShift = entries.firstOrNull {
                 !today.isBefore(it.start) && !today.isAfter(it.end)
             }
+
             if (currentShift != null) {
                 val total = ChronoUnit.DAYS.between(currentShift.start, currentShift.end).toInt() + 1
                 val currentDay = ChronoUnit.DAYS.between(currentShift.start, today).toInt() + 1
-                val toHome = total - currentDay + 1 // <-- ВОТ ТУТ + 1
+                val toHome = total - currentDay + 1
                 val progress = ((currentDay.toFloat() / total) * 100).toInt()
-                return WidgetStatus(null, toHome, "Идёт вахта", progress)
+                return WidgetStatus(null, toHome, "Идёт вахта", progress, currentShift.end)
             }
 
             val nextShift = entries.firstOrNull { it.start.isAfter(today) }
@@ -216,16 +221,14 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 val totalRest = ChronoUnit.DAYS.between(prevShift.end, nextShift.start).toInt() - 1
                 val currentRest = ChronoUnit.DAYS.between(prevShift.end, today).toInt()
                 val toWork = ChronoUnit.DAYS.between(today, nextShift.start).toInt()
-                val progress = if (totalRest > 0) {
-                    ((currentRest.toFloat() / totalRest) * 100).toInt()
-                } else 0
-                return WidgetStatus(toWork, null, "Отдых", progress)
+                val progress = if (totalRest > 0) ((currentRest.toFloat() / totalRest) * 100).toInt() else 0
+                return WidgetStatus(toWork, null, "Отдых", progress, nextShift.start)
             } else if (nextShift != null) {
                 val toWork = ChronoUnit.DAYS.between(today, nextShift.start).toInt()
-                return WidgetStatus(toWork, null, "До вахты", 0)
+                return WidgetStatus(toWork, null, "До вахты", 0, nextShift.start)
             }
 
-            return WidgetStatus(null, null, "Нет данных", 0)
+            return WidgetStatus(null, null, "Нет данных", 0, null)
         }
     }
 }

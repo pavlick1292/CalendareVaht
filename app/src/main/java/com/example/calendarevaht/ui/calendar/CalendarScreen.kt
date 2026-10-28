@@ -1,6 +1,7 @@
 package com.example.calendarevaht.ui.calendar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,10 +22,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.calendarevaht.data.AppSettings
+import com.example.calendarevaht.data.SettingsPreferences
 import com.example.calendarevaht.domain.DayType
 import com.example.calendarevaht.domain.ShiftEntry
 import com.example.calendarevaht.domain.WorkDayInfo
 import com.example.calendarevaht.export.exportCalendar
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -36,6 +40,10 @@ fun CalendarScreen(
 ) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
+    val settingsPrefs = remember { SettingsPreferences(context) }
+    val settings by settingsPrefs.settings.collectAsState(initial = AppSettings())
+    val scope = rememberCoroutineScope()
+
     var showExportDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -65,9 +73,11 @@ fun CalendarScreen(
             }
 
             FilterChip(
-                selected = state.showOnlyMine,
-                onClick = { vm.toggleShowOnlyMine() },
-                label = { Text(if (state.showOnlyMine) "Моя" else "Все") }
+                selected = settings.showOnlyMine,
+                onClick = {
+                    scope.launch { settingsPrefs.setShowOnlyMine(!settings.showOnlyMine) }
+                },
+                label = { Text(if (settings.showOnlyMine) "Моя" else "Все") }
             )
         }
 
@@ -111,7 +121,75 @@ fun CalendarScreen(
             Spacer(Modifier.height(8.dp))
         }
 
-        // --- ЛЕГЕНДА ПРАЗДНИКОВ ---
+        // --- ПРАЗДНИКИ НА ВАХТЕ ---
+        val capturedHolidays = remember(state.days, state.workDaysMap, state.templates) {
+            val result = mutableMapOf<String, MutableSet<LocalDate>>()
+            state.days.forEach { (date, shifts) ->
+                val info = state.workDaysMap[date]
+                if (info != null && (info.type == DayType.PUBLIC_HOLIDAY || info.holidayName != null)) {
+                    val holidayName = info.holidayName ?: "Праздник"
+                    shifts.forEach { _ ->
+                        result.getOrPut(holidayName) { mutableSetOf() }.add(date)
+                    }
+                }
+            }
+            // Сортируем по самой ранней дате
+            result.entries
+                .sortedBy { it.value.minOrNull() }
+                .associate { it.key to it.value }
+        }
+
+        if (capturedHolidays.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Праздники на вахте",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    // Убрали toSortedMap(), чтобы сохранить сортировку по датам
+                    capturedHolidays.forEach { (name, dates) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(Color(0xFFE53935), CircleShape)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                val datesStr = dates.sorted().joinToString(", ") {
+                                    it.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))
+                                }
+                                Text(
+                                    text = datesStr,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        // --- ЛЕГЕНДА ПРАЗДНИКОВ (общая за год) ---
         val holidays = state.workDaysMap.filter { it.value.type == DayType.PUBLIC_HOLIDAY }
         if (holidays.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -124,7 +202,7 @@ fun CalendarScreen(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = "Праздники ${state.year}",
+                        text = "Все праздники ${state.year}",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -155,6 +233,42 @@ fun CalendarScreen(
                             }
                         }
                         Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        // --- СТАТИСТИКА ДНЕЙ ---
+        val totalDaysOnShift = state.days.size
+        val daysInYear = if (java.time.Year.isLeap(state.year.toLong())) 366 else 365
+        val totalDaysHome = daysInYear - totalDaysOnShift
+
+        Spacer(Modifier.height(8.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            ),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "Статистика за ${state.year} год",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("На вахте", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$totalDaysOnShift дн.", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Дома", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$totalDaysHome дн.", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -200,7 +314,11 @@ private fun MonthMiniGrid(
     workDaysMap: Map<LocalDate, WorkDayInfo>,
     modifier: Modifier = Modifier
 ) {
-    val monthName = yearMonth.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+    val monthNames = listOf(
+        "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+        "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+    )
+    val monthName = monthNames[yearMonth.monthValue - 1]
     val firstDay = yearMonth.atDay(1)
     val leadingEmpty = (firstDay.dayOfWeek.value + 6) % 7
     val totalDays = yearMonth.lengthOfMonth()
@@ -211,7 +329,8 @@ private fun MonthMiniGrid(
             text = monthName,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 4.dp, start = 2.dp)
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
         )
 
         for (row in 0 until 6) {
@@ -223,7 +342,7 @@ private fun MonthMiniGrid(
                     val dayIndex = row * 7 + col - leadingEmpty + 1
                     if (dayIndex in 1..totalDays) {
                         val date = yearMonth.atDay(dayIndex)
-                        val shifts = days[date].orEmpty() // Вот тут берутся вахты
+                        val shifts = days[date].orEmpty()
                         val info = workDaysMap[date]
 
                         val isToday = date == today
@@ -251,7 +370,7 @@ private fun MonthMiniGrid(
                                     modifier = Modifier
                                         .matchParentSize()
                                         .background(
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), // Легкий серый/белый фон
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                                             shape = RoundedCornerShape(4.dp)
                                         )
                                 )
@@ -263,6 +382,7 @@ private fun MonthMiniGrid(
                                     modifier = Modifier
                                         .matchParentSize()
                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
                                 )
                             }
 
@@ -276,14 +396,14 @@ private fun MonthMiniGrid(
                                 modifier = Modifier.align(Alignment.Center)
                             )
 
-                            // 4. ЦВЕТНАЯ ПОЛОСКА (Сделал толще и ниже)
+                            // 4. ЦВЕТНАЯ ПОЛОСКА
                             if (uniqueShiftColors.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .fillMaxWidth(0.8f) // Ширина 80%
-                                        .height(3.dp)       // Толщина 3dp
-                                        .padding(bottom = 1.dp), // Отступ от края
+                                        .fillMaxWidth(0.8f)
+                                        .height(3.dp)
+                                        .padding(bottom = 1.dp),
                                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     uniqueShiftColors.forEach { color ->

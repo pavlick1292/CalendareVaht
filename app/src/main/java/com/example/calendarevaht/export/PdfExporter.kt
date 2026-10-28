@@ -30,11 +30,10 @@ import java.time.format.DateTimeFormatter
 private const val MARGIN = 30f
 private val RED_HOLIDAY = Color.rgb(229, 57, 53)
 private val GRAY_EMPTY = Color.rgb(245, 245, 245)
-private val GRAY_SHIFT_BG = Color.rgb(235, 235, 235) // Легкий фон для дней вахты
+private val GRAY_SHIFT_BG = Color.rgb(235, 235, 235)
 private val BORDER_COLOR = Color.rgb(200, 200, 200)
 private val BLACK_TEXT = Color.BLACK
 
-// Правильные названия месяцев
 private val MONTH_NAMES = listOf(
     "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
@@ -48,11 +47,17 @@ fun exportCalendar(
     holidays: Map<LocalDate, String>,
     shiftHours: Int,
     isLandscape: Boolean,
-    withStats: Boolean
+    withStats: Boolean,
+    withChart: Boolean = true,
+    withDetails: Boolean = true,
+    withHolidaysList: Boolean = true
 ) {
     CoroutineScope(Dispatchers.IO).launch {
         runCatching {
-            buildPdf(context, year, templates, persons, holidays, shiftHours, isLandscape, withStats)
+            buildPdf(
+                context, year, templates, persons, holidays, shiftHours,
+                isLandscape, withStats, withChart, withDetails, withHolidaysList
+            )
         }.onFailure {
             it.printStackTrace()
             CoroutineScope(Dispatchers.Main).launch {
@@ -70,7 +75,10 @@ private fun buildPdf(
     holidays: Map<LocalDate, String>,
     shiftHours: Int,
     isLandscape: Boolean,
-    withStats: Boolean
+    withStats: Boolean,
+    withChart: Boolean,
+    withDetails: Boolean,
+    withHolidaysList: Boolean
 ) {
     val doc = PdfDocument()
 
@@ -82,7 +90,10 @@ private fun buildPdf(
     if (withStats) {
         val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, pageNum++).create()
         val page = doc.startPage(pageInfo)
-        drawStatsPage(page.canvas, year, templates, persons, holidays, shiftHours, pageW.toFloat(), pageH.toFloat())
+        drawStatsPage(
+            page.canvas, year, templates, persons, holidays, shiftHours,
+            pageW.toFloat(), pageH.toFloat(), withChart, withDetails, withHolidaysList
+        )
         doc.finishPage(page)
     }
 
@@ -109,7 +120,10 @@ private fun drawStatsPage(
     holidays: Map<LocalDate, String>,
     shiftHours: Int,
     pageW: Float,
-    pageH: Float
+    pageH: Float,
+    withChart: Boolean,
+    withDetails: Boolean,
+    withHolidaysList: Boolean
 ) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     var y = MARGIN + 20f
@@ -179,144 +193,149 @@ private fun drawStatsPage(
     y += 10f
 
     // 3. Захваченные праздники
-    paint.textSize = 14f
-    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    paint.color = BLACK_TEXT
-    canvas.drawText("Захваченные праздники:", MARGIN, y, paint)
-    y += 18f
-
-    paint.textSize = 9f
-    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-
-    templates.forEach { t ->
-        val days = mutableSetOf<LocalDate>()
-        for (m in 1..12) {
-            val ym = YearMonth.of(year, m)
-            days.addAll(getShiftDaysForMonth(t, ym))
-        }
-        val capturedHolidays = days.filter { holidays.containsKey(it) }.sorted()
-        if (capturedHolidays.isNotEmpty()) {
-            paint.color = Color.parseColor(toHex(t.baseColor))
-            canvas.drawRect(MARGIN, y - 8f, MARGIN + 8, y, paint)
-            paint.color = BLACK_TEXT
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText(t.title.ifBlank { "Без названия" }, MARGIN + 12f, y, paint)
-            y += 12f
-
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            val grouped = capturedHolidays.groupBy { holidays[it] ?: "Праздник" }
-            grouped.forEach { (name, dates) ->
-                val datesStr = dates.joinToString(", ") { it.format(DateTimeFormatter.ofPattern("dd.MM")) }
-                canvas.drawText("  • $name: $datesStr", MARGIN + 12f, y, paint)
-                y += 12f
-                if (y > pageH - MARGIN) return@drawStatsPage
-            }
-        }
-    }
-
-    y += 10f
-
-    // 4. График часов по месяцам
-    if (y < pageH - 200f) {
+    if (withHolidaysList) {
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("Отработано часов по месяцам:", MARGIN, y, paint)
-        y += 20f
+        paint.color = BLACK_TEXT
+        canvas.drawText("Захваченные праздники:", MARGIN, y, paint)
+        y += 18f
 
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        var legendX = MARGIN
+
         templates.forEach { t ->
-            paint.color = Color.parseColor(toHex(t.baseColor))
-            canvas.drawRect(legendX, y - 7f, legendX + 8, y, paint)
-            paint.color = BLACK_TEXT
-            canvas.drawText(t.title.ifBlank { "Без названия" }, legendX + 12f, y, paint)
-            legendX += 120f
+            val days = mutableSetOf<LocalDate>()
+            for (m in 1..12) {
+                val ym = YearMonth.of(year, m)
+                days.addAll(getShiftDaysForMonth(t, ym))
+            }
+            val capturedHolidays = days.filter { holidays.containsKey(it) }.sorted()
+            if (capturedHolidays.isNotEmpty()) {
+                paint.color = Color.parseColor(toHex(t.baseColor))
+                canvas.drawRect(MARGIN, y - 8f, MARGIN + 8, y, paint)
+                paint.color = BLACK_TEXT
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText(t.title.ifBlank { "Без названия" }, MARGIN + 12f, y, paint)
+                y += 12f
+
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                val grouped = capturedHolidays.groupBy { holidays[it] ?: "Праздник" }
+                grouped.forEach { (name, dates) ->
+                    val datesStr = dates.joinToString(", ") { it.format(DateTimeFormatter.ofPattern("dd.MM")) }
+                    canvas.drawText("  • $name: $datesStr", MARGIN + 12f, y, paint)
+                    y += 12f
+                    if (y > pageH - MARGIN) return@drawStatsPage
+                }
+            }
         }
         y += 10f
+    }
 
-        val chartStartX = MARGIN
-        val chartWidth = pageW - 2 * MARGIN
-        val chartHeight = 120f
-        val chartTop = y
-        val chartBottom = chartTop + chartHeight
+    // 4. График часов по месяцам
+    if (withChart) {
+        if (y < pageH - 200f) {
+            paint.textSize = 14f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            canvas.drawText("Отработано часов по месяцам:", MARGIN, y, paint)
+            y += 20f
 
-        paint.color = Color.TRANSPARENT
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1f
-        canvas.drawRect(chartStartX, chartTop, chartStartX + chartWidth, chartBottom, paint)
-        paint.style = Paint.Style.FILL
-
-        var maxVal = 0
-        for (m in 1..12) {
-            val ym = YearMonth.of(year, m)
+            paint.textSize = 9f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            var legendX = MARGIN
             templates.forEach { t ->
-                val days = getShiftDaysForMonth(t, ym).size
-                if (days * shiftHours > maxVal) maxVal = days * shiftHours
-            }
-        }
-        if (maxVal == 0) maxVal = 1
-
-        val colW = chartWidth / 12f
-        val barW = (colW - 16f) / templates.size.coerceAtLeast(1)
-
-        for (m in 1..12) {
-            val ym = YearMonth.of(year, m)
-            val cx = chartStartX + (m - 1) * colW + 8f
-
-            templates.forEachIndexed { idx, t ->
-                val days = getShiftDaysForMonth(t, ym).size
-                val hours = days * shiftHours
-                val barH = (hours.toFloat() / maxVal) * chartHeight
-
                 paint.color = Color.parseColor(toHex(t.baseColor))
-                canvas.drawRect(cx + idx * barW, chartBottom - barH, cx + (idx + 1) * barW - 2f, chartBottom, paint)
+                canvas.drawRect(legendX, y - 7f, legendX + 8, y, paint)
+                paint.color = BLACK_TEXT
+                canvas.drawText(t.title.ifBlank { "Без названия" }, legendX + 12f, y, paint)
+                legendX += 120f
             }
+            y += 10f
 
-            paint.color = BLACK_TEXT
-            paint.textSize = 8f
-            paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(MONTH_NAMES[m - 1].take(3), cx + colW / 2f - 4f, chartBottom + 10f, paint)
-            paint.textAlign = Paint.Align.LEFT
+            val chartStartX = MARGIN
+            val chartWidth = pageW - 2 * MARGIN
+            val chartHeight = 120f
+            val chartTop = y
+            val chartBottom = chartTop + chartHeight
+
+            paint.color = Color.TRANSPARENT
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f
+            canvas.drawRect(chartStartX, chartTop, chartStartX + chartWidth, chartBottom, paint)
+            paint.style = Paint.Style.FILL
+
+            var maxVal = 0
+            for (m in 1..12) {
+                val ym = YearMonth.of(year, m)
+                templates.forEach { t ->
+                    val days = getShiftDaysForMonth(t, ym).size
+                    if (days * shiftHours > maxVal) maxVal = days * shiftHours
+                }
+            }
+            if (maxVal == 0) maxVal = 1
+
+            val colW = chartWidth / 12f
+            val barW = (colW - 16f) / templates.size.coerceAtLeast(1)
+
+            for (m in 1..12) {
+                val ym = YearMonth.of(year, m)
+                val cx = chartStartX + (m - 1) * colW + 8f
+
+                templates.forEachIndexed { idx, t ->
+                    val days = getShiftDaysForMonth(t, ym).size
+                    val hours = days * shiftHours
+                    val barH = (hours.toFloat() / maxVal) * chartHeight
+
+                    paint.color = Color.parseColor(toHex(t.baseColor))
+                    canvas.drawRect(cx + idx * barW, chartBottom - barH, cx + (idx + 1) * barW - 2f, chartBottom, paint)
+                }
+
+                paint.color = BLACK_TEXT
+                paint.textSize = 8f
+                paint.textAlign = Paint.Align.CENTER
+                canvas.drawText(MONTH_NAMES[m - 1].take(3), cx + colW / 2f - 4f, chartBottom + 10f, paint)
+                paint.textAlign = Paint.Align.LEFT
+            }
+            y = chartBottom + 20f
         }
-        y = chartBottom + 20f
     }
 
     // 5. Детализация по месяцам
-    if (y < pageH - MARGIN) {
-        paint.textSize = 12f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("Детализация по месяцам:", MARGIN, y, paint)
-        y += 16f
+    if (withDetails) {
+        if (y < pageH - MARGIN) {
+            paint.textSize = 12f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            canvas.drawText("Детализация по месяцам:", MARGIN, y, paint)
+            y += 16f
 
-        paint.textSize = 8f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        canvas.drawText("Месяц", MARGIN, y, paint)
-        var offsetX = MARGIN + 60f
-        templates.forEach { t ->
-            canvas.drawText(t.title.take(10), offsetX, y, paint)
-            offsetX += 100f
-        }
-        y += 10f
-        canvas.drawLine(MARGIN, y, pageW - MARGIN, y, paint)
-        y += 10f
-
-        for (m in 1..12) {
-            if (y > pageH - MARGIN) break
-            val ym = YearMonth.of(year, m)
-            paint.color = BLACK_TEXT
-            canvas.drawText(MONTH_NAMES[m - 1], MARGIN, y, paint)
-
-            var xPos = MARGIN + 60f
+            paint.textSize = 8f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            canvas.drawText("Месяц", MARGIN, y, paint)
+            var offsetX = MARGIN + 60f
             templates.forEach { t ->
-                val days = getShiftDaysForMonth(t, ym)
-                val h = days.size * shiftHours
-                val w = days.count { it.dayOfWeek.value >= 6 }
-                val p = days.count { holidays.containsKey(it) }
-                canvas.drawText("$h ч ($w в, $p п)", xPos, y, paint)
-                xPos += 100f
+                canvas.drawText(t.title.take(10), offsetX, y, paint)
+                offsetX += 100f
             }
-            y += 14f
+            y += 10f
+            canvas.drawLine(MARGIN, y, pageW - MARGIN, y, paint)
+            y += 10f
+
+            for (m in 1..12) {
+                if (y > pageH - MARGIN) break
+                val ym = YearMonth.of(year, m)
+                paint.color = BLACK_TEXT
+                canvas.drawText(MONTH_NAMES[m - 1], MARGIN, y, paint)
+
+                var xPos = MARGIN + 60f
+                templates.forEach { t ->
+                    val days = getShiftDaysForMonth(t, ym)
+                    val h = days.size * shiftHours
+                    val w = days.count { it.dayOfWeek.value >= 6 }
+                    val p = days.count { holidays.containsKey(it) }
+                    canvas.drawText("$h ч ($w в, $p п)", xPos, y, paint)
+                    xPos += 100f
+                }
+                y += 14f
+            }
         }
     }
 }

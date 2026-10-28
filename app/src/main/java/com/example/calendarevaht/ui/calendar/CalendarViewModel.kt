@@ -25,8 +25,7 @@ data class CalendarUiState(
     val persons: List<Person> = emptyList(),
     val days: Map<LocalDate, List<ShiftEntry>> = emptyMap(),
     val workDaysMap: Map<LocalDate, WorkDayInfo> = emptyMap(),
-    val shiftHours: Int = 11,
-    val showOnlyMine: Boolean = false
+    val shiftHours: Int = 11
 )
 
 class CalendarViewModel(app: Application) : AndroidViewModel(app) {
@@ -38,26 +37,28 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<CalendarUiState> = _state.asStateFlow()
 
     init {
-        reload(_state.value.year)
+        viewModelScope.launch {
+            // Слушаем изменения настроек (включая фильтр "Моя/Все")
+            settingsPrefs.settings.collect { settings ->
+                reload(_state.value.year, settings.showOnlyMine)
+            }
+        }
     }
 
     fun changeYear(delta: Int) {
-        reload(_state.value.year + delta)
+        viewModelScope.launch {
+            val currentSettings = settingsPrefs.settings.first()
+            reload(_state.value.year + delta, currentSettings.showOnlyMine)
+        }
     }
 
-    fun toggleShowOnlyMine() {
-        _state.value = _state.value.copy(showOnlyMine = !_state.value.showOnlyMine)
-        reload(_state.value.year)
-    }
-
-    fun reload(year: Int = _state.value.year) {
+    fun reload(year: Int = _state.value.year, showOnlyMine: Boolean = false) {
         viewModelScope.launch {
             val templates = shiftPrefs.templates.first()
             val persons = shiftPrefs.persons.first()
             val settings = settingsPrefs.settings.first()
 
-            // Без "ловушки": либо только мои, либо все
-            val activeTemplates = if (_state.value.showOnlyMine) {
+            val activeTemplates = if (showOnlyMine) {
                 templates.filter { it.isMine }
             } else {
                 templates
@@ -65,8 +66,6 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
             val from = LocalDate.of(year, 1, 1)
             val to = LocalDate.of(year, 12, 31)
-
-            // Такой же запас, как на главном экране: ±10 дней
             val queryFrom = from.minusDays(10)
             val queryTo = to.plusDays(10)
 

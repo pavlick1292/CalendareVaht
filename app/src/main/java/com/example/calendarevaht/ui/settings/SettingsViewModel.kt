@@ -1,6 +1,7 @@
 package com.example.calendarevaht.ui.settings
 
 import android.app.Application
+import com.example.calendarevaht.widget.ShiftWidgetProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.calendarevaht.data.AppSettings
@@ -84,6 +85,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveHours(value: Int) {
         viewModelScope.launch { settingsPrefs.saveHours(value) }
+    }
+
+    fun setShowDayDetails(value: Boolean) { // <--- НОВОЕ
+        viewModelScope.launch { settingsPrefs.setShowDayDetails(value)
+            ShiftWidgetProvider.refreshAll(getApplication())}
     }
 
     private suspend fun geocode(city: String): List<GeoOption>? = withContext(Dispatchers.IO) {

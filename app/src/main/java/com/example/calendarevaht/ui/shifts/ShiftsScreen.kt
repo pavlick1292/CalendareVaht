@@ -285,8 +285,7 @@ fun ShiftsScreen(
             allPersons = persons,
             allShifts = templates,
             onSave = { name, pos, isMe, selectedShiftIds ->
-                vm.addPerson(name, pos, isMe)
-                // Привязка к вахтам при создании не реализована в диалоге (можно добавить позже)
+                vm.addPersonWithShifts(name, pos, isMe, selectedShiftIds)
                 creatingPerson = false
             },
             onCancel = { creatingPerson = false }
@@ -387,12 +386,13 @@ private fun AddPersonDialog(
     var name by remember { mutableStateOf("") }
     var position by remember { mutableStateOf("") }
     var isMe by remember { mutableStateOf(false) }
+    var selectedShiftIds by remember { mutableStateOf(emptySet<Long>()) }
 
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Новый человек") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -413,11 +413,37 @@ private fun AddPersonDialog(
                     Checkbox(checked = isMe, onCheckedChange = { isMe = it })
                     Text("Это я", fontSize = 14.sp)
                 }
+                Spacer(Modifier.height(12.dp))
+                Text("Вахты:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                if (allShifts.isEmpty()) {
+                    Text("Вахт пока нет", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    allShifts.forEach { shift ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedShiftIds = if (shift.id in selectedShiftIds) selectedShiftIds - shift.id else selectedShiftIds + shift.id
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = shift.id in selectedShiftIds,
+                                onCheckedChange = { checked ->
+                                    selectedShiftIds = if (checked) selectedShiftIds + shift.id else selectedShiftIds - shift.id
+                                }
+                            )
+                            Text(shift.title.ifBlank { "Без названия" }, fontSize = 14.sp)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { if (name.isNotBlank()) onSave(name, position, isMe, emptyList()) },
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onSave(name, position, isMe, selectedShiftIds.toList())
+                    }
+                },
                 enabled = name.isNotBlank()
             ) { Text("Сохранить") }
         },
@@ -599,11 +625,19 @@ private fun EditShiftDialog(
 ) {
     val isEdit = initial != null
     var isOneTime by remember { mutableStateOf(initial?.isOneTime ?: false) }
-    var titleInput by remember { mutableStateOf(initial?.title ?: "") }
+    var titleInput by remember {
+        mutableStateOf(
+            initial?.title ?: run {
+                val w = (initial?.initialRule?.workDays ?: 23).toString()
+                val r = (initial?.initialRule?.restDays ?: 19).toString()
+                "Вахта $w/$r"
+            }
+        )
+    }
     var startDate by remember { mutableStateOf(initial?.startDate ?: LocalDate.now()) }
     var endDate by remember { mutableStateOf(initial?.endDate ?: LocalDate.now().plusDays(14)) }
-    var workText by remember { mutableStateOf((initial?.initialRule?.workDays ?: 15).toString()) }
-    var restText by remember { mutableStateOf((initial?.initialRule?.restDays ?: 15).toString()) }
+    var workText by remember { mutableStateOf((initial?.initialRule?.workDays ?: 23).toString()) }
+    var restText by remember { mutableStateOf((initial?.initialRule?.restDays ?: 19).toString()) }
     var isMine by remember { mutableStateOf(initial?.isMine ?: false) }
 
     // Выбранные люди
