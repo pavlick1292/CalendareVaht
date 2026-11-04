@@ -1,5 +1,6 @@
 package com.example.calendarevaht.data
 
+import com.example.calendarevaht.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -24,10 +25,12 @@ data class WeatherInfo(
 
 class WeatherRepository {
 
-    private val apiKey = "b5ce26c2-413d-4e12-a824-7371f1db1bea"
+    private val apiKey = BuildConfig.WEATHER_API_KEY
     private val endpoint = "https://api.weather.yandex.ru/graphql/query"
 
     suspend fun fetch(lat: Double, lon: Double): WeatherInfo? = withContext(Dispatchers.IO) {
+        // Без ключа погоду не спрашиваем
+        if (apiKey.isBlank()) return@withContext null
         try {
             val url = URL(endpoint)
             val conn = url.openConnection() as HttpURLConnection

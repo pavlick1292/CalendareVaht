@@ -6,6 +6,8 @@
 
     <!-- ДОБАВЛЕНО: Для точного будильника в полночь -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <!-- Точный будильник без запроса у пользователя (календарное приложение) -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <!-- ДОБАВЛЕНО: Для восстановления работы виджета после перезагрузки телефона -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 

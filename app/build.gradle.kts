@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,6 +15,16 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        // Ключ погоды Яндекс. В коде не хранится: берём из local.properties или переменной окружения
+        val localProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
+        val weatherKey = localProps.getProperty("weatherApiKey")
+            ?: System.getenv("YANDEX_WEATHER_KEY")
+            ?: ""
+        buildConfigField("String", "WEATHER_API_KEY", "\"$weatherKey\"")
     }
 
     compileOptions {
@@ -72,4 +84,7 @@ dependencies {
     // Debug-only dependencies
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Тесты расчёта вахт
+    testImplementation("junit:junit:4.13.2")
 }

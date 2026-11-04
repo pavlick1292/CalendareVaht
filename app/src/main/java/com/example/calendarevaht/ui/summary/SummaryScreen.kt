@@ -1,7 +1,6 @@
 package com.example.calendarevaht.ui.summary
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +48,7 @@ import com.example.calendarevaht.domain.MonthNorm
 import com.example.calendarevaht.ui.stats.StatsMode
 import com.example.calendarevaht.ui.stats.StatsViewModel
 import com.example.calendarevaht.ui.theme.ElevatedCard
+import com.example.calendarevaht.ui.theme.appPalette
 import java.time.YearMonth
 import androidx.core.graphics.toColorInt
 
@@ -211,7 +213,7 @@ private fun NormsTable(
                         text = if (diff > 0) "+$diff" else if (diff < 0) "$diff" else "0",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (diff > 0) Color(0xFF4CAF50) else if (diff < 0) Color(0xFFF44336) else MaterialTheme.colorScheme.onSurface,
+                        color = if (diff > 0) appPalette.positive else if (diff < 0) appPalette.negative else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(0.9f)
                     )
                 }
@@ -231,7 +233,7 @@ private fun NormsTable(
                     text = if (totalDiff > 0) "+$totalDiff" else "$totalDiff",
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
-                    color = if (totalDiff > 0) Color(0xFF4CAF50) else if (totalDiff < 0) Color(0xFFF44336) else MaterialTheme.colorScheme.onSurface,
+                    color = if (totalDiff > 0) appPalette.positive else if (totalDiff < 0) appPalette.negative else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(0.9f)
                 )
             }
@@ -281,7 +283,10 @@ private fun HoursChart(
     mineColor: Long?,
     otherColor: Long?
 ) {
-    val isDarkTheme = isSystemInDarkTheme()
+    // Тема своя, а не системная: цвета берём из выбранного оформления
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val palette = appPalette
+    val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
 
     val maxVal = monthly.maxOfOrNull { maxOf(it.mineHours, it.otherHours) }?.coerceAtLeast(1) ?: 1
     val maxNorm = norms.maxOfOrNull { it.normHours40h }?.coerceAtLeast(1) ?: 1
@@ -324,7 +329,7 @@ private fun HoursChart(
 
                 // Красная пунктирная линия
                 drawLine(
-                    color = Color.Red.copy(alpha = 0.5f),
+                    color = palette.holiday.copy(alpha = 0.5f),
                     start = Offset(x + 2f, normY),
                     end = Offset(x + colWidth - 2f, normY),
                     strokeWidth = 2f,
@@ -333,7 +338,7 @@ private fun HoursChart(
 
                 // Цвет обводки зависит от темы
                 val outlineColor = if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-                val textColor = "#E53935".toColorInt() // Красный
+                val textColor = palette.holiday.toArgb()
 
                 val textPaint = android.graphics.Paint().apply {
                     textSize = 22f
@@ -367,7 +372,7 @@ private fun HoursChart(
                 val diff = point.mineHours - norm.normHours40h
                 if (diff != 0) {
                     val diffText = if (diff > 0) "+$diff" else "$diff"
-                    val diffColor = if (diff > 0) "#4CAF50".toColorInt() else "#F44336".toColorInt()
+                    val diffColor = if (diff > 0) palette.positive.toArgb() else palette.negative.toArgb()
 
                     drawContext.canvas.nativeCanvas.drawText(
                         diffText,
@@ -390,7 +395,7 @@ private fun HoursChart(
                 x + colWidth / 2,
                 chartHeight + 25f,
                 android.graphics.Paint().apply {
-                    color = android.graphics.Color.GRAY
+                    color = mutedText
                     textSize = 26f
                     textAlign = android.graphics.Paint.Align.CENTER
                 }

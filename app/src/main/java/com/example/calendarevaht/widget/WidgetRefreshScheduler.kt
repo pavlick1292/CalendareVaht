@@ -7,14 +7,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 object WidgetRefreshScheduler {
     private const val REQ_CODE = 1001
+    private const val WORK_NAME = "widget_backup_refresh"
     const val ACTION_REFRESH = "com.example.calendarevaht.widget.REFRESH"
 
     // Ресивер разблокировки экрана
@@ -23,11 +28,20 @@ object WidgetRefreshScheduler {
     fun init(context: Context) {
         scheduleNextMidnight(context)
         registerUnlockReceiver(context)
+        scheduleBackupWork(context)
     }
 
     fun destroy(context: Context) {
         cancelNextMidnight(context)
         unregisterUnlockReceiver(context)
+        WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+    }
+
+    // Страховка: если будильник потеряется, виджет всё равно обновится
+    private fun scheduleBackupWork(context: Context) {
+        val request = PeriodicWorkRequestBuilder<WidgetDailyWorker>(6, TimeUnit.HOURS).build()
+        WorkManager.getInstance(context)
+            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     private fun scheduleNextMidnight(context: Context) {

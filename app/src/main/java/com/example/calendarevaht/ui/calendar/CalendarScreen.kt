@@ -28,6 +28,7 @@ import com.example.calendarevaht.domain.DayType
 import com.example.calendarevaht.domain.ShiftEntry
 import com.example.calendarevaht.domain.WorkDayInfo
 import com.example.calendarevaht.export.exportCalendar
+import com.example.calendarevaht.ui.theme.appPalette
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -163,7 +164,7 @@ fun CalendarScreen(
                             Box(
                                 Modifier
                                     .size(8.dp)
-                                    .background(Color(0xFFE53935), CircleShape)
+                                    .background(appPalette.holiday, CircleShape)
                             )
                             Spacer(Modifier.width(8.dp))
                             Column {
@@ -217,7 +218,7 @@ fun CalendarScreen(
                             Box(
                                 Modifier
                                     .size(8.dp)
-                                    .background(Color(0xFFE53935), CircleShape)
+                                    .background(appPalette.holiday, CircleShape)
                             )
                             Spacer(Modifier.width(8.dp))
                             Column {
@@ -347,12 +348,18 @@ private fun MonthMiniGrid(
 
                         val isToday = date == today
                         val isHoliday = info?.holidayName != null || info?.type == DayType.PUBLIC_HOLIDAY
-                        val isWeekend = (info?.type == DayType.WEEKEND || info?.type == DayType.TRANSFERRED_DAY_OFF || date.dayOfWeek.value >= 6) && !isHoliday
+                        // Верим производственному календарю: бывают рабочие субботы
+                        val isWeekend = if (info != null) {
+                            info.type == DayType.WEEKEND || info.type == DayType.TRANSFERRED_DAY_OFF
+                        } else {
+                            date.dayOfWeek.value >= 6
+                        }
                         val isShortened = info?.isShortened == true || info?.type == DayType.SHORTENED_WORKING
 
                         val textColor = when {
-                            isHoliday || isWeekend -> Color(0xFFE53935)
-                            isShortened -> Color(0xFFFFB300)
+                            isHoliday -> appPalette.holiday
+                            isWeekend -> appPalette.dayOff
+                            isShortened -> appPalette.shortened
                             else -> MaterialTheme.colorScheme.onSurface
                         }
 

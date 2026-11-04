@@ -95,9 +95,9 @@ class StatsViewModel(app: Application) : AndroidViewModel(app) {
                 StatsMode.YEAR -> LocalDate.of(s.year, 1, 1) to LocalDate.of(s.year, 12, 31)
             }
 
-            // Загружаем данные производственного календаря и подмешиваем праздники
-            val workDaysMap = mergeKnownHolidays(workCalendarRepo.getWorkDays())
-            val monthlyNorms = workCalendarRepo.getMonthlyNorms()
+            // Производственный календарь за тот год, который сейчас на экране
+            val workDaysMap = workCalendarRepo.getWorkDays(s.year)
+            val monthlyNorms = workCalendarRepo.getMonthlyNorms(s.year)
 
             val mineTemplate = templates.firstOrNull { it.isMine }
             val otherTemplate = templates.firstOrNull { !it.isMine }
@@ -121,38 +121,6 @@ class StatsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ТА САМАЯ ФУНКЦИЯ ДЛЯ ПРАЗДНИКОВ 2027 ГОДА
-    private fun mergeKnownHolidays(map: Map<LocalDate, WorkDayInfo>): Map<LocalDate, WorkDayInfo> {
-        val result = map.toMutableMap()
-        val holidayDates = listOf(
-            "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04",
-            "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08",
-            "2027-02-23", "2027-03-08", "2027-05-01", "2027-05-09",
-            "2027-06-12", "2027-11-04"
-        ).map { LocalDate.parse(it) }
-
-        val names = mapOf(
-            1 to "Новогодние каникулы", 7 to "Рождество Христово",
-            2 to "День защитника Отечества", 3 to "Международный женский день",
-            5 to "Праздник Весны и Труда", 9 to "День Победы",
-            6 to "День России", 11 to "День народного единства"
-        )
-
-        holidayDates.forEach { date ->
-            val existing = result[date]
-            if (existing == null || existing.type != DayType.PUBLIC_HOLIDAY) {
-                result[date] = WorkDayInfo(
-                    date = date,
-                    type = DayType.PUBLIC_HOLIDAY,
-                    isShortened = false,
-                    hours40h = 0.0,
-                    holidayName = names[date.monthValue] ?: "Праздник"
-                )
-            }
-        }
-        return result
-    }
-
     private fun buildStats(
         template: CycleTemplate,
         title: String,
@@ -170,7 +138,12 @@ class StatsViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val workDays = days.size
-        val weekendsOnShift = days.count { it.dayOfWeek.value >= 6 }
+        // Выходной считаем по календарю, а не только по дню недели: бывают рабочие субботы
+        val weekendsOnShift = days.count { d ->
+            val info = workDaysMap[d]
+            if (info != null) info.type == DayType.WEEKEND || info.type == DayType.TRANSFERRED_DAY_OFF
+            else d.dayOfWeek.value >= 6
+        }
         val holidaysOnShift = days.count { workDaysMap[it]?.type == DayType.PUBLIC_HOLIDAY }
         val restDays = (to.toEpochDay() - from.toEpochDay() + 1).toInt() - workDays
 

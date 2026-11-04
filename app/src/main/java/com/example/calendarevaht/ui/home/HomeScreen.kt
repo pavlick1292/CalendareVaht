@@ -3,14 +3,6 @@
 package com.example.calendarevaht.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,18 +23,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,15 +62,23 @@ import com.example.calendarevaht.domain.DayType
 import com.example.calendarevaht.domain.ShiftEntry
 import com.example.calendarevaht.domain.WorkDayInfo
 import com.example.calendarevaht.ui.components.DayCell
+import com.example.calendarevaht.ui.components.Hint
+import com.example.calendarevaht.ui.components.LegendBar
+import com.example.calendarevaht.ui.components.LegendDot
+import com.example.calendarevaht.ui.components.PillToggle
+import com.example.calendarevaht.ui.components.SectionCard
 import com.example.calendarevaht.ui.groupHolidaysForDisplay
 import com.example.calendarevaht.ui.shifts.ShiftsViewModel
 import com.example.calendarevaht.ui.theme.ElevatedCard
+import com.example.calendarevaht.ui.theme.appPalette
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.absoluteValue
+
+private const val TODAY_PAGE = 120
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,34 +91,31 @@ fun HomeScreen(
     val holidaysByYear by hvm.holidays.collectAsState()
     val weather by hvm.weather.collectAsState()
     val today = remember { LocalDate.now() }
-    val isDarkTheme = isSystemInDarkTheme()
     var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
 
     val context = LocalContext.current
     val settingsPrefs = remember { SettingsPreferences(context) }
     val settings by settingsPrefs.settings.collectAsState(initial = AppSettings())
 
-    val startMonth = remember { YearMonth.now().minusMonths(120) }
+    val startMonth = remember { YearMonth.now().minusMonths(TODAY_PAGE.toLong()) }
     val monthsCount = 240
-    val initialPage = remember { 120 }
 
     val pagerState = rememberPagerState(
-        initialPage = initialPage,
+        initialPage = TODAY_PAGE,
         pageCount = { monthsCount }
     )
     val scope = rememberCoroutineScope()
 
     val currentMonth = startMonth.plusMonths(pagerState.currentPage.toLong())
 
-    LaunchedEffect(today.year) { hvm.ensureHolidaysLoaded(today.year) }
-    LaunchedEffect(currentMonth.year) { hvm.ensureHolidaysLoaded(currentMonth.year) }
+    LaunchedEffect(today.year) { hvm.ensureWorkDays(today.year) }
+    LaunchedEffect(currentMonth.year) { hvm.ensureWorkDays(currentMonth.year) }
 
     val status = remember(templates, today) { computeStatus(templates, today) }
 
     val workDays by hvm.workDaysMap.collectAsState()
     val holidaysThisYear = holidaysByYear[currentMonth.year].orEmpty()
 
-    // Шаблоны, которые реально участвуют в отрисовке (с учётом фильтра)
     val activeTemplates = remember(templates, settings.showOnlyMine) {
         if (settings.showOnlyMine) templates.filter { it.isMine } else templates
     }
@@ -131,7 +135,14 @@ fun HomeScreen(
             .toSortedMap()
     }
 
-    // Проверяем, есть ли сокращенные дни в текущем месяце
+    val shortenedThisMonth = remember(workDays, currentMonth) {
+        workDays.values
+            .filter {
+                YearMonth.from(it.date) == currentMonth &&
+                        (it.isShortened || it.type == DayType.SHORTENED_WORKING)
+            }
+            .sortedBy { it.date }
+    }
 
     val overridesHash = remember(templates) {
         templates.fold(0) { acc, t -> 31 * acc + t.overrides.hashCode() }
@@ -144,115 +155,105 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // --- 1. Карточка места и погоды ---
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        // --- Шапка: место и погода в одной строке ---
+        ElevatedCard {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Место вахты", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Hint("Место вахты")
                     Text(
                         settings.shiftPlace.ifBlank { "не задано" },
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Погода", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { hvm.refreshWeather() }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Обновить погоду", modifier = Modifier.size(16.dp))
+                if (weather != null) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "${weather!!.icon} ${weather!!.temperature}°",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (weather!!.description.isNotBlank()) {
+                            Hint(weather!!.description)
                         }
                     }
-                    if (weather != null) {
-                        Text(
-                            text = "${weather!!.icon} ${weather!!.temperature}°",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = weather!!.description,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text("--°", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    }
+                }
+                IconButton(
+                    onClick = { hvm.refreshWeather() },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Обновить погоду",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // --- 2. Карточка статуса ---
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(status.title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                ) {
-                    if (status.progress > 0f) {
+        // --- Статус вахты ---
+        ElevatedCard {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(status.title, style = MaterialTheme.typography.titleMedium)
+                if (status.progress > 0f) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(10.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(status.progress)
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
                                 .background(MaterialTheme.colorScheme.primary)
                         )
                     }
                 }
                 if (status.subtitle.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(status.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                    Hint(status.subtitle)
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        // --- 3. Заголовок месяца + подсказка + фильтр ---
+        // --- Месяц: стрелки, название, «Сегодня» ---
         val monthNames = listOf(
-            "ЯНВАРЬ", "ФЕВРАЛЬ", "МАРТ", "АПРЕЛЬ", "МАЙ", "ИЮНЬ",
-            "ИЮЛЬ", "АВГУСТ", "СЕНТЯБРЬ", "ОКТЯБРЬ", "НОЯБРЬ", "ДЕКАБРЬ"
+            "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+            "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
         )
         val monthTitle = monthNames[currentMonth.monthValue - 1] + " " + currentMonth.year
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
                 Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий месяц")
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.weight(1f)
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = monthTitle,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleLarge,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onOpenSummaryCalendar() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-                Text(
-                    text = "Нажмите на месяц — откроется годовой календарь",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+                Text(monthTitle, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Spacer(Modifier.width(6.dp))
+                IconButton(onClick = onOpenSummaryCalendar, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Default.DateRange,
+                        contentDescription = "Открыть календарь на год",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } }) {
@@ -261,66 +262,54 @@ fun HomeScreen(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            FilterChip(
-                selected = settings.showOnlyMine,
-                onClick = {
-                    scope.launch { settingsPrefs.setShowOnlyMine(!settings.showOnlyMine) }
-                },
-                label = { Text(if (settings.showOnlyMine) "Моя" else "Все") }
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillToggle(
+                    text = "Моя вахта",
+                    selected = settings.showOnlyMine,
+                    onClick = { scope.launch { settingsPrefs.setShowOnlyMine(true) } }
+                )
+                PillToggle(
+                    text = "Все вахты",
+                    selected = !settings.showOnlyMine,
+                    onClick = { scope.launch { settingsPrefs.setShowOnlyMine(false) } }
+                )
+            }
+            TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(TODAY_PAGE) } }) {
+                Text("Сегодня", style = MaterialTheme.typography.labelLarge)
+            }
         }
 
         Spacer(Modifier.height(8.dp))
 
-        // --- 4. Календарь с улучшенной 3D-анимацией ---
+        // --- Календарь месяца ---
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxWidth().height(380.dp),
             key = { page -> page },
-            pageSpacing = 16.dp // Добавим отступ между страницами для лучшего эффекта
+            pageSpacing = 16.dp
         ) { page ->
             val month = startMonth.plusMonths(page.toLong())
-
-            // Вычисляем смещение страницы от центра
             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-
-            // Абсолютное значение для плавного затухания
             val absOffset = pageOffset.absoluteValue
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // 1. Камера и перспектива (глубина)
                         cameraDistance = 12f * density
-
-                        // 2. Поворот по оси Y (эффект 3D-книги)
-                        rotationY = pageOffset * 35f // Увеличили угол для выразительности
-
-                        // 3. Наклон по оси X (эффект "парения" при свайпе)
-                        rotationX = (pageOffset * 5f).coerceIn(-5f, 5f)
-
-                        // 4. Точка опоры для поворота (зависит от направления свайпа)
+                        rotationY = pageOffset * 20f
                         transformOrigin = TransformOrigin(
                             pivotFractionX = if (pageOffset > 0) 1f else 0f,
                             pivotFractionY = 0.5f
                         )
-
-                        // 5. Масштабирование (центральная карточка чуть больше)
-                        val scale = 1f - (absOffset * 0.1f).coerceIn(0f, 0.1f)
+                        val scale = 1f - (absOffset * 0.08f).coerceIn(0f, 0.08f)
                         scaleX = scale
                         scaleY = scale
-
-                        // 6. Затухание (соседние карточки полупрозрачные)
                         alpha = 1f - (absOffset * 0.5f).coerceIn(0f, 0.5f)
-
-                        // 7. Тень (только для светлой темы, чтобы не было грязи в темной)
-                        if (!isDarkTheme) {
-                            shadowElevation = (20.dp.toPx() * absOffset).coerceAtMost(40.dp.toPx())
-                        }
                     }
             ) {
                 Box(
@@ -345,87 +334,59 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        DayLegend()
 
-        // --- 6. Праздники месяца ---
-        if (holidaysThisMonth.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Праздники месяца", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    val grouped = groupHolidaysForDisplay(holidaysThisMonth)
-                    grouped.forEach { text ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).background(Color(0xFFE53935), CircleShape))
-                            Spacer(Modifier.width(8.dp))
-                            Text(text, fontSize = 13.sp)
-                        }
-                        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(14.dp))
+
+        // --- Праздники и выходные месяца ---
+        if (holidaysThisMonth.isNotEmpty() || shortenedThisMonth.isNotEmpty()) {
+            SectionCard(title = "Отмечено в месяце") {
+                val grouped = groupHolidaysForDisplay(holidaysThisMonth)
+                grouped.forEach { text ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                        Box(Modifier.size(9.dp).background(appPalette.holiday, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text(text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                shortenedThisMonth.forEach { info ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                        Box(Modifier.size(9.dp).background(appPalette.shortened, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Сокращённый день · " + info.date.format(DateTimeFormatter.ofPattern("dd.MM")),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // --- Ближайшие события ---
+        SectionCard(title = "Ближайшие события") {
+            if (events.isEmpty()) {
+                Hint("В этом месяце событий нет")
+            } else {
+                val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+                events.forEachIndexed { index, e ->
+                    if (index > 0) Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier.size(9.dp).clip(CircleShape)
+                                .background(Color(e.color))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("${e.label} · ${e.date.format(fmt)}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
         }
 
-        // --- 6.1. Сокращенные дни месяца ---
-        val shortenedThisMonth = remember(workDays, currentMonth) {
-            workDays.values
-                .filter {
-                    YearMonth.from(it.date) == currentMonth &&
-                            (it.isShortened || it.type == DayType.SHORTENED_WORKING)
-                }
-                .sortedBy { it.date }
-        }
-
-        if (shortenedThisMonth.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Сокращенные дни", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    shortenedThisMonth.forEach { info ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).background(Color(0xFFFFF59D), CircleShape))
-                            Spacer(Modifier.width(8.dp))
-                            val dateStr = info.date.format(DateTimeFormatter.ofPattern("dd.MM"))
-                            Text(dateStr, fontSize = 13.sp)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                    }
-                }
-            }
-        }
-
-        // --- 7. Ближайшие события ---
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text("Ближайшие события", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                if (events.isEmpty()) {
-                    Text("В этом месяце событий нет", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-                    events.forEachIndexed { index, e ->
-                        if (index > 0) Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(8.dp).clip(CircleShape)
-                                    .background(Color(e.color))
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${e.label} · ${e.date.format(fmt)}",
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
     }
-    // --- ДИАЛОГ ДНЯ (ТЕПЕРЬ BOTTOM SHEET) ---
+
+    // --- Карточка дня ---
     if (selectedDay != null && settings.showDayDetailsOnClick) {
         val date = selectedDay!!
         val info = workDays[date]
@@ -447,73 +408,75 @@ fun HomeScreen(
             onDismissRequest = { selectedDay = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = {
-                // Стандартная "ручка" для свайпа
-                androidx.compose.material3.BottomSheetDefaults.DragHandle()
-            }
+            dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
-                    .padding(bottom = 32.dp) // Отступ снизу, чтобы не прилипало к краю
+                    .padding(bottom = 32.dp)
             ) {
-                // Заголовок с датой
                 Text(
-                    text = date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) +
+                            " · " + weekdayName(date),
+                    style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
 
-                // Информация о вахте
                 if (dayShifts.isNotEmpty()) {
-                    Text("Вахта:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Spacer(Modifier.height(4.dp))
+                    Text("Вахта", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
                     dayShifts.forEach { s ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(Color(s.color)))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${s.label} (${s.start.format(DateTimeFormatter.ofPattern("dd.MM"))} — ${s.end.format(DateTimeFormatter.ofPattern("dd.MM"))})",
-                                fontSize = 15.sp
+                                text = s.start.format(DateTimeFormatter.ofPattern("dd.MM")) +
+                                        " — " + s.end.format(DateTimeFormatter.ofPattern("dd.MM")),
+                                style = MaterialTheme.typography.bodyLarge
                             )
                         }
                     }
                 } else {
-                    Text("Нет вахты (отдых)", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Не путать с календарём государства: это расписание вахты
+                    Text("Не на вахте", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 Spacer(Modifier.height(12.dp))
 
-                // Информация о празднике/выходном
-                if (info?.holidayName != null) {
+                val dayMark = when {
+                    info?.type == DayType.PUBLIC_HOLIDAY -> "Праздник" + (info.holidayName?.let { ": $it" } ?: "")
+                    info?.type == DayType.TRANSFERRED_DAY_OFF -> "Перенесённый выходной"
+                    // Рабочая суббота важнее пометки «короткий день»: она и есть перенос
+                    info?.type == DayType.TRANSFERRED_WORKING ->
+                        if (info.isShortened) "Рабочая суббота (перенос), короткий день"
+                        else "Рабочая суббота (перенос)"
+                    info?.isShortened == true -> "Сокращённый рабочий день"
+                    info?.type == DayType.WEEKEND -> "Выходной"
+                    info == null -> null
+                    info.type == DayType.WORKING -> "Рабочий день"
+                    else -> null
+                }
+                if (dayMark != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(Color(0xFFE53935), CircleShape))
+                        val markColor = when {
+                            info?.type == DayType.PUBLIC_HOLIDAY -> appPalette.holiday
+                            info?.isShortened == true -> appPalette.shortened
+                            info?.type == DayType.WEEKEND || info?.type == DayType.TRANSFERRED_DAY_OFF -> appPalette.dayOff
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Box(Modifier.size(9.dp).background(markColor, CircleShape))
                         Spacer(Modifier.width(8.dp))
-                        Text("Праздник: ${info.holidayName}", color = Color(0xFFE53935), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
-                } else if (info?.type == DayType.PUBLIC_HOLIDAY) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(Color(0xFFE53935), CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Праздник", color = Color(0xFFE53935), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
-                } else if (date.dayOfWeek.value >= 6) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(Color(0xFFE53935), CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Выходной", color = Color(0xFFE53935), fontSize = 15.sp)
+                        Text(dayMark, style = MaterialTheme.typography.bodyLarge, color = markColor)
                     }
                 }
 
                 Spacer(Modifier.height(24.dp))
 
-                // Кнопка закрытия
                 Button(
                     onClick = { selectedDay = null },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = MaterialTheme.shapes.small
                 ) {
                     Text("Закрыть")
                 }
@@ -521,6 +484,34 @@ fun HomeScreen(
         }
     }
 }
+
+// Легенда: что означают точки и полоски в календаре
+@Composable
+private fun DayLegend() {
+    val palette = appPalette
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LegendDot(palette.holiday, "праздник")
+            LegendDot(palette.shortened, "сокращённый день", outlined = true)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LegendBar(palette.holiday, "праздник")
+            LegendBar(palette.dayOff, "выходной")
+        }
+    }
+}
+
+private fun weekdayName(date: LocalDate): String = when (date.dayOfWeek.value) {
+    1 -> "понедельник"
+    2 -> "вторник"
+    3 -> "среда"
+    4 -> "четверг"
+    5 -> "пятница"
+    6 -> "суббота"
+    else -> "воскресенье"
+}
+
 private data class TodayStatus(
     val title: String,
     val subtitle: String = "",
@@ -573,7 +564,8 @@ private fun computeStatus(
         val day = ChronoUnit.DAYS.between(currentShift.start, today).toInt() + 1
         return TodayStatus(
             title = "Идёт вахта: $day/$total",
-            subtitle = "Осталось ${total - day + 1} дн.",
+            subtitle = "Осталось ${total - day + 1} дн. · до " +
+                    currentShift.end.format(DateTimeFormatter.ofPattern("dd.MM")),
             progress = day.toFloat() / total
         )
     }
@@ -587,7 +579,8 @@ private fun computeStatus(
             val currentRest = ChronoUnit.DAYS.between(prevShift.end, today).toInt()
             return TodayStatus(
                 title = "Отдых: $currentRest/$totalRest",
-                subtitle = "До вахты $daysToShift дн.",
+                subtitle = "До вахты $daysToShift дн. · с " +
+                        nextShift.start.format(DateTimeFormatter.ofPattern("dd.MM")),
                 progress = if (totalRest > 0) currentRest.toFloat() / totalRest else 0f
             )
         } else {
@@ -636,7 +629,7 @@ private fun MonthGrid(
     workDaysMap: Map<LocalDate, WorkDayInfo>,
     overridesHash: Int,
     templatesHash: Int,
-    onDayClick: (LocalDate) -> Unit // <--- ДОБАВИТЬ
+    onDayClick: (LocalDate) -> Unit
 ) {
     val shiftsByDay = remember(month, templatesHash, overridesHash) {
         val days = mutableMapOf<LocalDate, MutableList<ShiftEntry>>()
@@ -658,9 +651,8 @@ private fun MonthGrid(
     }
 
     val firstDay = month.atDay(1)
-    val firstDow = firstDay.dayOfWeek.value
+    val lead = (firstDay.dayOfWeek.value + 6) % 7
     val daysInMonth = month.lengthOfMonth()
-    val lead = (firstDow + 6) % 7
 
     Column(Modifier.fillMaxSize()) {
         val dowLabels = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
@@ -668,22 +660,24 @@ private fun MonthGrid(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            dowLabels.forEach { label ->
+            dowLabels.forEachIndexed { index, label ->
                 Text(
                     text = label,
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (index >= 5) FontWeight.Bold else FontWeight.Normal,
+                    color = if (index >= 5) appPalette.dayOff else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         var cell = 0
-        val weeks = (lead + daysInMonth + 6) / 7
+        // Всегда шесть недель — месяц не «прыгает» при перелистывании
+        val weeks = maxOf((lead + daysInMonth + 6) / 7, 6)
         repeat(weeks) { weekIndex ->
-            if (weekIndex > 0) Spacer(Modifier.height(4.dp))
+            if (weekIndex > 0) Spacer(Modifier.height(5.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -698,9 +692,12 @@ private fun MonthGrid(
                     val date = month.atDay(dayNumber)
                     val info = workDaysMap[date]
                     val isHoliday = info?.type == DayType.PUBLIC_HOLIDAY
-                    val isWeekend = info?.type == DayType.WEEKEND ||
-                            info?.type == DayType.TRANSFERRED_DAY_OFF ||
-                            date.dayOfWeek.value >= 6
+                    // Если календарь на этот год известен, верим ему: бывают рабочие субботы
+                    val isWeekend = if (info != null) {
+                        info.type == DayType.WEEKEND || info.type == DayType.TRANSFERRED_DAY_OFF
+                    } else {
+                        date.dayOfWeek.value >= 6
+                    }
                     val isShortened = info?.isShortened == true ||
                             info?.type == DayType.SHORTENED_WORKING
 
@@ -712,7 +709,7 @@ private fun MonthGrid(
                             isWeekend = isWeekend,
                             isShortened = isShortened,
                             shifts = shiftsByDay[date]?.toList() ?: emptyList(),
-                            onDayClick = { onDayClick(date) } // <--- ИЗМЕНИТЬ С { } НА ЭТО
+                            onDayClick = { onDayClick(date) }
                         )
                     }
                 }

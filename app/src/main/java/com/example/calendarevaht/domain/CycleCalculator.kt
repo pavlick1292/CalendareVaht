@@ -28,40 +28,35 @@ object CycleCalculator {
 
         val sortedOverrides = template.overrides.sortedBy { it.originalStart }
 
+        // Насколько уже сдвинуты вахты после предыдущих изменений
+        var cumulativeShift = 0L
+
         for (ov in sortedOverrides) {
-            val originalShift = baseShifts.firstOrNull { it.start == ov.originalStart } ?: continue
+            // Ищем вахту по исходной дате с учётом прежних сдвигов
+            val targetStart = ov.originalStart.plusDays(cumulativeShift)
+            val index = baseShifts.indexOfFirst { it.start == targetStart }
+            if (index < 0) continue
 
-            baseShifts.remove(originalShift)
-
-            val newEnd = ov.newStart.plusDays(ov.workDays.toLong() - 1)
-            baseShifts.add(
-                ShiftEntry(
-                    id = originalShift.id,
-                    start = ov.newStart,
-                    end = newEnd,
-                    color = template.baseColor,
-                    label = "вахта"
-                )
+            val original = baseShifts[index]
+            baseShifts[index] = original.copy(
+                start = ov.newStart,
+                end = ov.newStart.plusDays(ov.workDays.toLong() - 1)
             )
 
-            if (ov.shiftSubsequent) {
-                val diffDays = ChronoUnit.DAYS.between(originalShift.start, ov.newStart).toInt()
-                if (diffDays != 0) {
-                    val subsequent = baseShifts.filter {
-                        it.start.isAfter(originalShift.start) && it.start != ov.newStart
-                    }
-                    baseShifts.removeAll(subsequent)
-                    subsequent.forEach { s ->
-                        baseShifts.add(
-                            s.copy(
-                                start = s.start.plusDays(diffDays.toLong()),
-                                end = s.end.plusDays(diffDays.toLong())
-                            )
-                        )
-                    }
+            if (!ov.shiftSubsequent) continue
+
+            // Новый ритм: отработали workDays, отдохнули restDays — дальше как раньше
+            val nextStart = ov.newStart.plusDays((ov.workDays + ov.restDays).toLong())
+            val nextOld = baseShifts.getOrNull(index + 1)?.start ?: continue
+            val delta = ChronoUnit.DAYS.between(nextOld, nextStart)
+            if (delta == 0L) continue
+
+            for (i in index + 1 until baseShifts.size) {
+                baseShifts[i] = baseShifts[i].let {
+                    it.copy(start = it.start.plusDays(delta), end = it.end.plusDays(delta))
                 }
             }
-            // shiftSubsequent = false: просто оставляем старую сетку после originalShift
+            cumulativeShift += delta
         }
 
         val sorted = baseShifts

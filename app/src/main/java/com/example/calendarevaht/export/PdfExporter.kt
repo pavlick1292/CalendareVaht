@@ -557,7 +557,7 @@ private fun savePdf(context: Context, fileName: String, doc: PdfDocument): Uri? 
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, fileName)
             FileOutputStream(file).use { doc.writeTo(it) }
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            FileProvider.getUriForFile(context, "${context.packageName}.file_provider", file)
         }
     } catch (e: Exception) { e.printStackTrace(); null }
 }

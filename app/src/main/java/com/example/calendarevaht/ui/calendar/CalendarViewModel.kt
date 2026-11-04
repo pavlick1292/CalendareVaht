@@ -86,7 +86,8 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
             _state.value = _state.value.copy(
                 year = year,
-                templates = templates,
+                // В отчёт PDF уходит то же, что видно на экране (с учётом фильтра «Моя/Все»)
+                templates = activeTemplates,
                 persons = persons,
                 days = map.mapValues { it.value.toList() },
                 workDaysMap = workDaysMap,

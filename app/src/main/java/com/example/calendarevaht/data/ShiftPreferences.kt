@@ -192,18 +192,21 @@ class ShiftPreferences(private val context: Context) {
         return array
     }
 
-    // === ПРОИЗВОДСТВЕННЫЙ КАЛЕНДАРЬ ===
-    val workCalendarJson: Flow<String?> = context.dataStore.data.map { prefs ->
-        prefs[calendarJsonKey]
+    // === ПРОИЗВОДСТВЕННЫЙ КАЛЕНДАРЬ (кэш отдельно по каждому году) ===
+    // Старые ключи без года оставлены для чтения уже сохранённого календаря.
+    fun workCalendarJson(year: Int): Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[stringPreferencesKey("work_calendar_json_$year")]
+            ?: if (year == LocalDate.now().year) prefs[calendarJsonKey] else null
     }
 
-    val lastCalendarUpdate: Flow<Long> = context.dataStore.data.map { prefs ->
-        prefs[calendarUpdateKey] ?: 0L
+    fun lastCalendarUpdate(year: Int): Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[longPreferencesKey("work_calendar_update_time_$year")]
+            ?: if (year == LocalDate.now().year) (prefs[calendarUpdateKey] ?: 0L) else 0L
     }
 
-    suspend fun saveWorkCalendar(json: String) {
+    suspend fun saveWorkCalendar(year: Int, json: String) {
         context.dataStore.edit { prefs ->
-            prefs[calendarJsonKey] = json
-            prefs[calendarUpdateKey] = System.currentTimeMillis()
+            prefs[stringPreferencesKey("work_calendar_json_$year")] = json
+            prefs[longPreferencesKey("work_calendar_update_time_$year")] = System.currentTimeMillis()
         }
     }}

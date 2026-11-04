@@ -12,11 +12,15 @@ import com.example.calendarevaht.data.ThemePreferences
 import com.example.calendarevaht.ui.MainScreen
 import com.example.calendarevaht.ui.theme.AppTheme
 import com.example.calendarevaht.ui.theme.CalendareVahtTheme
+import com.example.calendarevaht.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Заводим будильник виджета при каждом запуске приложения
+        WidgetRefreshScheduler.init(applicationContext)
 
         setContent {
             val context = LocalContext.current

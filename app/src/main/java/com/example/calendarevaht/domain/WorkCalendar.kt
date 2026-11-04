@@ -4,11 +4,20 @@ import java.time.LocalDate
 
 enum class DayType {
     WORKING,
-    WEEKEND,
-    PUBLIC_HOLIDAY,
     SHORTENED_WORKING,
+    TRANSFERRED_WORKING,
+    WEEKEND,
     TRANSFERRED_DAY_OFF,
-    UNKNOWN
+    PUBLIC_HOLIDAY,
+    UNKNOWN;
+
+    // Рабочий день по производственному календарю
+    val isWorkingDay: Boolean
+        get() = this == WORKING || this == SHORTENED_WORKING || this == TRANSFERRED_WORKING
+
+    // Нерабочий день: выходной, перенос или праздник
+    val isDayOff: Boolean
+        get() = this == WEEKEND || this == TRANSFERRED_DAY_OFF || this == PUBLIC_HOLIDAY
 }
 
 data class WorkDayInfo(
@@ -25,6 +34,6 @@ data class MonthNorm(
     val workingDays: Int,
     val weekendDays: Int,
     val holidayDays: Int,
-    val shortenedHours: Int,
+    val shortenedDays: Int,
     val normHours40h: Int
 )
