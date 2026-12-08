@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Календарь вахт</string>
     <string name="widget_days_default">15</string>
     <string name="widget_label_to_home">до дома</string>
     <string name="widget_label_to_work">до вахты</string>

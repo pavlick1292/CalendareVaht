@@ -42,7 +42,7 @@ fun MoreScreen(
         MoreItem("Настройки", "Тема, место вахты, часы в смене", onOpenSettings)
         Spacer(Modifier.height(8.dp))
 
-        MoreItem("О приложении", "CalendareVaht, версия ${BuildConfig.VERSION_NAME}", onOpenAbout)
+        MoreItem("О приложении", "Календарь вахт, версия ${BuildConfig.VERSION_NAME}", onOpenAbout)
     }
 }
 
