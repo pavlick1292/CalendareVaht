@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.calendarevaht.BuildConfig
 
 @Composable
 fun MoreScreen(
@@ -41,7 +42,7 @@ fun MoreScreen(
         MoreItem("Настройки", "Тема, место вахты, часы в смене", onOpenSettings)
         Spacer(Modifier.height(8.dp))
 
-        MoreItem("О приложении", "CalendareVaht, версия 1.0.0", onOpenAbout)
+        MoreItem("О приложении", "CalendareVaht, версия ${BuildConfig.VERSION_NAME}", onOpenAbout)
     }
 }
 

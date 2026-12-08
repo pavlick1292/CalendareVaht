@@ -5,16 +5,33 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Ключ подписи лежит в keystore.properties (в git не попадает)
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.example.calendarevaht"
     compileSdk = 34
+
+    signingConfigs {
+        if (keystoreProps.isNotEmpty()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.example.calendarevaht"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         // Ключ погоды Яндекс. В коде не хранится: берём из local.properties или переменной окружения
         val localProps = Properties().apply {
@@ -40,6 +57,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Подписываем release нашим ключом, если он есть (для RuStore)
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
