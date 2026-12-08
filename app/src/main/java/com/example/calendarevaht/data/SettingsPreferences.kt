@@ -14,7 +14,9 @@ data class AppSettings(
     val latitude: Float? = null,
     val longitude: Float? = null,
     val showOnlyMine: Boolean = false,
-    val showDayDetailsOnClick: Boolean = true // <--- НОВОЕ
+    val showDayDetailsOnClick: Boolean = true,
+    val notifyShiftStart: Boolean = true,
+    val notifyShiftEnd: Boolean = true
 )
 
 class SettingsPreferences(private val context: Context) {
@@ -24,6 +26,8 @@ class SettingsPreferences(private val context: Context) {
     private val lonKey = floatPreferencesKey("shift_lon")
     private val showOnlyMineKey = booleanPreferencesKey("show_only_mine")
     private val showDayDetailsKey = booleanPreferencesKey("show_day_details") // <--- НОВОЕ
+    private val notifyStartKey = booleanPreferencesKey("notify_shift_start")
+    private val notifyEndKey = booleanPreferencesKey("notify_shift_end")
 
     val settings = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -32,7 +36,9 @@ class SettingsPreferences(private val context: Context) {
             latitude = prefs[latKey],
             longitude = prefs[lonKey],
             showOnlyMine = prefs[showOnlyMineKey] ?: false,
-            showDayDetailsOnClick = prefs[showDayDetailsKey] ?: true // <--- НОВОЕ
+            showDayDetailsOnClick = prefs[showDayDetailsKey] ?: true, // <--- НОВОЕ
+            notifyShiftStart = prefs[notifyStartKey] ?: true,
+            notifyShiftEnd = prefs[notifyEndKey] ?: true
         )
     }
 
@@ -63,5 +69,13 @@ class SettingsPreferences(private val context: Context) {
 
     suspend fun setShowDayDetails(value: Boolean) { // <--- НОВОЕ
         context.dataStore.edit { it[showDayDetailsKey] = value }
+    }
+
+    suspend fun setNotifyShiftStart(value: Boolean) {
+        context.dataStore.edit { it[notifyStartKey] = value }
+    }
+
+    suspend fun setNotifyShiftEnd(value: Boolean) {
+        context.dataStore.edit { it[notifyEndKey] = value }
     }
 }

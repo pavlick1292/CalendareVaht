@@ -26,10 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +61,17 @@ fun SummaryScreen(
     vm: StatsViewModel = viewModel()
 ) {
     val state by vm.state.collectAsState()
-    var selectedTab by remember { mutableStateOf(SummaryTab.MONTH) }
+    var selectedTab by rememberSaveable { mutableStateOf(SummaryTab.MONTH.name) }
+    val tab = SummaryTab.valueOf(selectedTab)
+
+    // После поворота экрана возвращаем модели тот же режим, что был на вкладке
+    LaunchedEffect(tab) {
+        when (tab) {
+            SummaryTab.MONTH -> vm.setMode(StatsMode.MONTH)
+            SummaryTab.YEAR -> vm.setMode(StatsMode.YEAR)
+            SummaryTab.NORMS -> Unit
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -78,27 +89,27 @@ fun SummaryScreen(
             horizontalArrangement = Arrangement.Center
         ) {
             FilterChip(
-                selected = selectedTab == SummaryTab.MONTH,
-                onClick = { selectedTab = SummaryTab.MONTH; vm.setMode(StatsMode.MONTH) },
+                selected = tab == SummaryTab.MONTH,
+                onClick = { selectedTab = SummaryTab.MONTH.name; vm.setMode(StatsMode.MONTH) },
                 label = { Text("Месяц") }
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
-                selected = selectedTab == SummaryTab.YEAR,
-                onClick = { selectedTab = SummaryTab.YEAR; vm.setMode(StatsMode.YEAR) },
+                selected = tab == SummaryTab.YEAR,
+                onClick = { selectedTab = SummaryTab.YEAR.name; vm.setMode(StatsMode.YEAR) },
                 label = { Text("Год") }
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
-                selected = selectedTab == SummaryTab.NORMS,
-                onClick = { selectedTab = SummaryTab.NORMS },
+                selected = tab == SummaryTab.NORMS,
+                onClick = { selectedTab = SummaryTab.NORMS.name },
                 label = { Text("Нормы") }
             )
         }
 
         Spacer(Modifier.height(12.dp))
 
-        if (selectedTab == SummaryTab.NORMS) {
+        if (tab == SummaryTab.NORMS) {
             NormsTable(
                 norms = state.monthlyNorms,
                 year = state.year,
@@ -284,91 +295,104 @@ private fun HoursChart(
     otherColor: Long?
 ) {
     // Тема своя, а не системная: цвета берём из выбранного оформления
-    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val palette = appPalette
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val surfaceColor = MaterialTheme.colorScheme.surface.toArgb()
+    val valuePaint = android.graphics.Paint().apply {
+        textSize = 20f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        textAlign = android.graphics.Paint.Align.CENTER
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
 
     val maxVal = monthly.maxOfOrNull { maxOf(it.mineHours, it.otherHours) }?.coerceAtLeast(1) ?: 1
     val maxNorm = norms.maxOfOrNull { it.normHours40h }?.coerceAtLeast(1) ?: 1
     val finalMaxVal = maxOf(maxVal, maxNorm).toFloat()
 
-    Canvas(modifier = Modifier.fillMaxWidth().height(240.dp)) {
+    Canvas(modifier = Modifier.fillMaxWidth().height(260.dp)) {
         val colWidth = size.width / 12f
         val barWidth = colWidth / 3f
-        // Оставляем отступ снизу для подписей месяцев и отклонений
-        val chartHeight = size.height - 60f
+        val chartBottom = size.height - 60f
+        val usable = chartBottom - 26f // верхние 26px — место под числа у столбиков
+
+        // Текст с обводкой цветом карточки: читается и на столбике, и на фоне
+        val drawHalo: (String, Float, Float, Int) -> Unit = { text, cx, cy, color ->
+            valuePaint.color = surfaceColor
+            valuePaint.style = android.graphics.Paint.Style.STROKE
+            valuePaint.strokeWidth = 6f
+            drawContext.canvas.nativeCanvas.drawText(text, cx, cy, valuePaint)
+            valuePaint.color = color
+            valuePaint.style = android.graphics.Paint.Style.FILL
+            drawContext.canvas.nativeCanvas.drawText(text, cx, cy, valuePaint)
+        }
 
         monthly.forEachIndexed { index, point ->
             val x = index * colWidth
             val monthNum = index + 1
 
             // --- 1. Рисуем столбики ---
-            if (mineColor != null) {
-                val h = (point.mineHours.toFloat() / finalMaxVal) * chartHeight
+            val mineH = if (mineColor != null && point.mineHours > 0)
+                (point.mineHours.toFloat() / finalMaxVal) * usable else 0f
+            val otherH = if (otherColor != null && point.otherHours > 0)
+                (point.otherHours.toFloat() / finalMaxVal) * usable else 0f
+
+            // Один столбик — по центру месяца, два — парой
+            val bothVisible = mineH > 0f && otherH > 0f
+            val mineLeft = if (bothVisible) x + barWidth / 2 else x + (colWidth - barWidth) / 2
+            val otherLeft = x + barWidth * 1.5f
+
+            if (mineH > 0f) {
                 drawRect(
-                    color = Color(mineColor),
-                    topLeft = Offset(x + barWidth / 2, chartHeight - h),
-                    size = Size(barWidth, h)
+                    color = Color(mineColor!!),
+                    topLeft = Offset(mineLeft, chartBottom - mineH),
+                    size = Size(barWidth, mineH)
+                )
+            }
+            if (otherH > 0f) {
+                drawRect(
+                    color = Color(otherColor!!),
+                    topLeft = Offset(otherLeft, chartBottom - otherH),
+                    size = Size(barWidth, otherH)
                 )
             }
 
-            if (otherColor != null) {
-                val h = (point.otherHours.toFloat() / finalMaxVal) * chartHeight
-                drawRect(
-                    color = Color(otherColor),
-                    topLeft = Offset(x + barWidth * 1.5f, chartHeight - h),
-                    size = Size(barWidth, h)
+            // Значение над самым высоким столбиком месяца
+            val peak = maxOf(mineH, otherH)
+            val showVal = if (otherH > mineH) point.otherHours else point.mineHours
+            if (peak > 0f) {
+                val barColor = if (otherH > mineH && otherColor != null) otherColor else mineColor
+                val barCx = when {
+                    bothVisible -> x + barWidth * 1.5f
+                    otherH > 0f -> otherLeft + barWidth / 2f
+                    else -> mineLeft + barWidth / 2f
+                }
+                drawHalo(
+                    "$showVal",
+                    barCx,
+                    chartBottom - peak - 5f,
+                    Color(barColor ?: 0L).toArgb()
                 )
             }
 
-            // --- 2. Рисуем линию нормы, её значение и отклонение ---
+            // --- 2. Линия нормы, её значение и отклонение ---
             val norm = norms.firstOrNull { it.month == monthNum }
 
             if (norm != null && norm.normHours40h > 0) {
-                val normY = chartHeight - (norm.normHours40h.toFloat() / finalMaxVal) * chartHeight
+                val normY = chartBottom - (norm.normHours40h.toFloat() / finalMaxVal) * usable
 
-                // Красная пунктирная линия
+                // Норма — нейтральная пунктирная линия (красный остаётся только за «минусом»)
                 drawLine(
-                    color = palette.holiday.copy(alpha = 0.5f),
+                    color = Color(mutedText).copy(alpha = 0.55f),
                     start = Offset(x + 2f, normY),
                     end = Offset(x + colWidth - 2f, normY),
                     strokeWidth = 2f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
                 )
 
-                // Цвет обводки зависит от темы
-                val outlineColor = if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-                val textColor = palette.holiday.toArgb()
+                // Число нормы — с обводкой, читается в любом месте
+                drawHalo("${norm.normHours40h}", x + colWidth / 2f, normY - 8f, mutedText)
 
-                val textPaint = android.graphics.Paint().apply {
-                    textSize = 22f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
-
-                // Обводка для числа нормы
-                textPaint.color = outlineColor
-                textPaint.style = android.graphics.Paint.Style.STROKE
-                textPaint.strokeWidth = 5f
-                textPaint.strokeJoin = android.graphics.Paint.Join.ROUND
-                drawContext.canvas.nativeCanvas.drawText(
-                    "${norm.normHours40h}",
-                    x + colWidth / 2f,
-                    normY - 8f,
-                    textPaint
-                )
-
-                // Сам текст числа нормы
-                textPaint.color = textColor
-                textPaint.style = android.graphics.Paint.Style.FILL
-                drawContext.canvas.nativeCanvas.drawText(
-                    "${norm.normHours40h}",
-                    x + colWidth / 2f,
-                    normY - 8f,
-                    textPaint
-                )
-
-                // Подпись отклонения внизу
+                // Отклонение внизу
                 val diff = point.mineHours - norm.normHours40h
                 if (diff != 0) {
                     val diffText = if (diff > 0) "+$diff" else "$diff"
@@ -377,7 +401,7 @@ private fun HoursChart(
                     drawContext.canvas.nativeCanvas.drawText(
                         diffText,
                         x + colWidth / 2,
-                        chartHeight + 50f,
+                        chartBottom + 50f,
                         android.graphics.Paint().apply {
                             color = diffColor
                             textSize = 24f
@@ -393,7 +417,7 @@ private fun HoursChart(
             drawContext.canvas.nativeCanvas.drawText(
                 mn[index],
                 x + colWidth / 2,
-                chartHeight + 25f,
+                chartBottom + 25f,
                 android.graphics.Paint().apply {
                     color = mutedText
                     textSize = 26f

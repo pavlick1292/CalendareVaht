@@ -24,6 +24,8 @@ fun AboutScreen(
     onBack: () -> Unit
 ) {
     Scaffold(
+        // Внешний Scaffold уже отдал отступы системных полос
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text("О приложении") },

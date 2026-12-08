@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,15 +100,20 @@ fun ShiftsScreen(
     val persons by vm.persons.collectAsState()
 
     val forecastMonths by vm.forecastMonths.collectAsState()
-    var editing by remember { mutableStateOf<CycleTemplate?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    // id, а не сам объект: диалог восстанавливается после поворота экрана
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editing = templates.firstOrNull { it.id == editingId }
+    var creating by rememberSaveable { mutableStateOf(false) }
     var showForecastMenu by remember { mutableStateOf(false) }
 
-    var selectedTab by remember { mutableStateOf(0) }
-    var viewingPerson by remember { mutableStateOf<Person?>(null) }
-    var creatingPerson by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var viewingPersonId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val viewingPerson = persons.firstOrNull { it.id == viewingPersonId }
+    var creatingPerson by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
+        // Внешний Scaffold уже отдал отступы; второй раз их не добавляем
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text("Вахты") },
@@ -189,7 +196,7 @@ fun ShiftsScreen(
                                 TemplateRow(
                                     template = t,
                                     persons = persons,
-                                    onClick = { editing = t }
+                                    onClick = { editingId = t.id }
                                 )
                             }
                         }
@@ -217,7 +224,7 @@ fun ShiftsScreen(
                                 PersonRow(
                                     person = person,
                                     assignedShiftNames = assignedShifts.map { it.title },
-                                    onClick = { viewingPerson = person }
+                                    onClick = { viewingPersonId = person.id }
                                 )
                             }
                         }
@@ -243,22 +250,22 @@ fun ShiftsScreen(
         EditShiftDialog(
             initial = template,
             persons = persons,
-            onDismiss = { editing = null },
-            onSave = { t -> vm.update(t); editing = null },
-            onDelete = { vm.remove(template.id); editing = null },
+            onDismiss = { editingId = null },
+            onSave = { t -> vm.update(t); editingId = null },
+            onDelete = { vm.remove(template.id); editingId = null },
             onAddSpecificShiftChange = { originalStart, newStart, work, rest, shiftSubsequent ->
                 val base = vm.templates.value.firstOrNull { it.id == template.id } ?: template
                 val filteredOverrides = base.overrides.filterNot { it.originalStart == originalStart }
                 val newOverride = ShiftOverride(originalStart, newStart, work, rest, shiftSubsequent)
                 val updatedTemplate = base.copy(overrides = (filteredOverrides + newOverride).sortedBy { it.originalStart })
                 vm.update(updatedTemplate)
-                editing = updatedTemplate
+                editingId = updatedTemplate.id
             },
             onRemoveOverride = { originalStart ->
                 val base = vm.templates.value.firstOrNull { it.id == template.id } ?: template
                 val updatedTemplate = base.copy(overrides = base.overrides.filterNot { it.originalStart == originalStart })
                 vm.update(updatedTemplate)
-                editing = updatedTemplate
+                editingId = updatedTemplate.id
             }
         )
     }
@@ -268,14 +275,14 @@ fun ShiftsScreen(
             person = person,
             allPersons = persons,
             allShifts = templates,
-            onDismiss = { viewingPerson = null },
+            onDismiss = { viewingPersonId = null },
             onSave = { updatedPerson, selectedShiftIds ->
                 vm.updatePerson(updatedPerson, selectedShiftIds)
-                viewingPerson = null
+                viewingPersonId = null
             },
             onDelete = {
                 vm.deletePerson(person.id)
-                viewingPerson = null
+                viewingPersonId = null
             }
         )
     }
@@ -383,10 +390,11 @@ private fun AddPersonDialog(
     onSave: (String, String, Boolean, List<Long>) -> Unit,
     onCancel: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var position by remember { mutableStateOf("") }
-    var isMe by remember { mutableStateOf(false) }
-    var selectedShiftIds by remember { mutableStateOf(emptySet<Long>()) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var position by rememberSaveable { mutableStateOf("") }
+    var isMe by rememberSaveable { mutableStateOf(false) }
+    // Set не умеет сохраняться сам — храним список чисел
+    var selectedShiftIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
 
     AlertDialog(
         onDismissRequest = onCancel,
@@ -462,12 +470,13 @@ private fun EditPersonDialog(
     onSave: (Person, List<Long>) -> Unit,
     onDelete: () -> Unit
 ) {
-    var name by remember { mutableStateOf(person.fullName) }
-    var position by remember { mutableStateOf(person.position) }
-    var isMe by remember { mutableStateOf(person.isMe) }
+    var name by rememberSaveable { mutableStateOf(person.fullName) }
+    var position by rememberSaveable { mutableStateOf(person.position) }
+    var isMe by rememberSaveable { mutableStateOf(person.isMe) }
 
-    var selectedShiftIds by remember {
-        mutableStateOf(allShifts.filter { person.id in it.assignedPersonIds }.map { it.id }.toSet())
+    // Список id вместо Set: так переживает поворот экрана
+    var selectedShiftIds by rememberSaveable {
+        mutableStateOf(allShifts.filter { person.id in it.assignedPersonIds }.map { it.id })
     }
 
     AlertDialog(
@@ -594,19 +603,26 @@ private fun DateField(
 private fun ColorPicker(selected: Long, onSelect: (Long) -> Unit) {
     Text("Цвет", fontSize = 13.sp, fontWeight = FontWeight.Medium)
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         PaletteColors.forEach { c ->
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color(c))
-                    .then(if (c == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                     .clickable { onSelect(c) },
                 contentAlignment = Alignment.Center
             ) {
-                if (c == selected) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(c))
+                        .then(if (c == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (c == selected) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -624,8 +640,8 @@ private fun EditShiftDialog(
     onRemoveOverride: ((LocalDate) -> Unit)? = null
 ) {
     val isEdit = initial != null
-    var isOneTime by remember { mutableStateOf(initial?.isOneTime ?: false) }
-    var titleInput by remember {
+    var isOneTime by rememberSaveable { mutableStateOf(initial?.isOneTime ?: false) }
+    var titleInput by rememberSaveable {
         mutableStateOf(
             initial?.title ?: run {
                 val w = (initial?.initialRule?.workDays ?: 23).toString()
@@ -634,11 +650,13 @@ private fun EditShiftDialog(
             }
         )
     }
-    var startDate by remember { mutableStateOf(initial?.startDate ?: LocalDate.now()) }
-    var endDate by remember { mutableStateOf(initial?.endDate ?: LocalDate.now().plusDays(14)) }
-    var workText by remember { mutableStateOf((initial?.initialRule?.workDays ?: 23).toString()) }
-    var restText by remember { mutableStateOf((initial?.initialRule?.restDays ?: 19).toString()) }
-    var isMine by remember { mutableStateOf(initial?.isMine ?: false) }
+    var startDateEpoch by rememberSaveable { mutableStateOf((initial?.startDate ?: LocalDate.now()).toEpochDay()) }
+    val startDate = LocalDate.ofEpochDay(startDateEpoch)
+    var endDateEpoch by rememberSaveable { mutableStateOf((initial?.endDate ?: LocalDate.now().plusDays(14)).toEpochDay()) }
+    val endDate = LocalDate.ofEpochDay(endDateEpoch)
+    var workText by rememberSaveable { mutableStateOf((initial?.initialRule?.workDays ?: 23).toString()) }
+    var restText by rememberSaveable { mutableStateOf((initial?.initialRule?.restDays ?: 19).toString()) }
+    var isMine by rememberSaveable { mutableStateOf(initial?.isMine ?: false) }
 
     // Выбранные люди
     var selectedPersonIds by remember {
@@ -646,12 +664,12 @@ private fun EditShiftDialog(
     }
 
     // Признак "это мой состав" (по факту выбора "себя")
-    var hasMeSelected by remember {
+    var hasMeSelected by rememberSaveable {
         mutableStateOf(initial?.assignedPersonIds?.any { id -> persons.find { it.id == id }?.isMe == true } ?: false)
     }
 
-    var color by remember { mutableStateOf(initial?.baseColor ?: PaletteColors[0]) }
-    var showShiftSelection by remember { mutableStateOf(false) }
+    var color by rememberSaveable { mutableStateOf(initial?.baseColor ?: PaletteColors[0]) }
+    var showShiftSelection by rememberSaveable { mutableStateOf(false) }
     var selectedShiftToEdit by remember { mutableStateOf<ShiftEntry?>(null) }
 
     val currentOverrides: List<ShiftOverride> = initial?.overrides ?: emptyList()
@@ -699,11 +717,11 @@ private fun EditShiftDialog(
                 }
                 Spacer(Modifier.height(8.dp))
 
-                DateField(label = "Дата начала", date = startDate, onDateChange = { startDate = it })
+                DateField(label = "Дата начала", date = startDate, onDateChange = { startDateEpoch = it.toEpochDay() })
                 Spacer(Modifier.height(8.dp))
 
                 if (isOneTime) {
-                    DateField(label = "Дата конца", date = endDate, onDateChange = { endDate = it })
+                    DateField(label = "Дата конца", date = endDate, onDateChange = { endDateEpoch = it.toEpochDay() })
                 } else {
                     OutlinedTextField(
                         value = workText,
@@ -925,19 +943,21 @@ private fun EditSpecificShiftDialog(
     onDismiss: () -> Unit,
     onConfirm: (LocalDate, LocalDate, Int, Int, Boolean) -> Unit
 ) {
-    var newStartDate by remember { mutableStateOf(shift.start) }
-    var newEndDate by remember { mutableStateOf(shift.end) }
+    var newStartEpoch by rememberSaveable { mutableStateOf(shift.start.toEpochDay()) }
+    val newStartDate = LocalDate.ofEpochDay(newStartEpoch)
+    var newEndEpoch by rememberSaveable { mutableStateOf(shift.end.toEpochDay()) }
+    val newEndDate = LocalDate.ofEpochDay(newEndEpoch)
 
-    var workText by remember { mutableStateOf((shift.end.toEpochDay() - shift.start.toEpochDay() + 1).toString()) }
-    var restText by remember { mutableStateOf(defaultRestDays.toString()) }
+    var workText by rememberSaveable { mutableStateOf((shift.end.toEpochDay() - shift.start.toEpochDay() + 1).toString()) }
+    var restText by rememberSaveable { mutableStateOf(defaultRestDays.toString()) }
 
-    var showModeSelection by remember { mutableStateOf(false) }
+    var showModeSelection by rememberSaveable { mutableStateOf(false) }
     val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     fun updateEndDateFromWork() {
         val w = workText.toIntOrNull() ?: return
         if (w > 0) {
-            newEndDate = newStartDate.plusDays(w.toLong() - 1)
+            newEndEpoch = newStartDate.plusDays(w.toLong() - 1).toEpochDay()
         }
     }
 
@@ -961,7 +981,7 @@ private fun EditSpecificShiftDialog(
                         label = "Новая дата начала",
                         date = newStartDate,
                         onDateChange = {
-                            newStartDate = it
+                            newStartEpoch = it.toEpochDay()
                             updateEndDateFromWork()
                         }
                     )
@@ -971,7 +991,7 @@ private fun EditSpecificShiftDialog(
                         label = "Новая дата конца",
                         date = newEndDate,
                         onDateChange = {
-                            newEndDate = it
+                            newEndEpoch = it.toEpochDay()
                             updateWorkFromEndDate()
                         }
                     )

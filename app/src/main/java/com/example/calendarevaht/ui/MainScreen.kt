@@ -1,6 +1,7 @@
 package com.example.calendarevaht.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -106,7 +107,7 @@ private fun MainContent(
         NavHost(
             navController = nav,
             startDestination = BottomNavItem.HOME.route,
-            modifier = Modifier.padding(padding)
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         ) {
             composable(BottomNavItem.HOME.route) {
                 HomeScreen(onOpenSummaryCalendar = { nav.navigate("summary_calendar") })

@@ -110,7 +110,7 @@ class WeatherRepository {
             "thunderstorm" -> "⛈️" to "Гроза"
             "thunderstorm-with-rain" -> "⛈️" to "Дождь с грозой"
             "thunderstorm-with-hail" -> "⛈️" to "Гроза с градом"
-            else -> "🌡️" to "—"
+            else -> "🌡️" to ""
         }
     }
 }

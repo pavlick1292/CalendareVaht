@@ -92,6 +92,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             ShiftWidgetProvider.refreshAll(getApplication())}
     }
 
+    fun setNotifyShiftStart(value: Boolean) {
+        viewModelScope.launch { settingsPrefs.setNotifyShiftStart(value) }
+    }
+
+    fun setNotifyShiftEnd(value: Boolean) {
+        viewModelScope.launch { settingsPrefs.setNotifyShiftEnd(value) }
+    }
+
     private suspend fun geocode(city: String): List<GeoOption>? = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(city, "UTF-8")
         val url = URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=5&language=ru&format=json")

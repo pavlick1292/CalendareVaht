@@ -106,9 +106,15 @@ fun StatRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text(
             value,
+            modifier = Modifier.padding(start = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = valueColor,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium
@@ -131,8 +137,15 @@ fun PillToggle(
             .clip(RoundedCornerShape(50))
             .background(bg)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            // Тач-зона не меньше 40dp по высоте даже с учётом масштаба шрифта
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = fg)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

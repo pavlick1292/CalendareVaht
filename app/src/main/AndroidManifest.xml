@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <!-- ДОБАВЛЕНО: Для восстановления работы виджета после перезагрузки телефона -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- ДОБАВЛЕНО: Уведомления о начале/конце вахты (запрос на Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
         android:allowBackup="true"
@@ -17,11 +19,12 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="CalendareVaht"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.CalendareVaht">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -48,6 +51,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+
+        <!-- ДОБАВЛЕНО: Ежедневная проверка «завтра начало/конец вахты» -->
+        <receiver
+            android:name=".notify.ShiftNotifyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.calendarevaht.notify.CHECK"/>
             </intent-filter>
         </receiver>
 

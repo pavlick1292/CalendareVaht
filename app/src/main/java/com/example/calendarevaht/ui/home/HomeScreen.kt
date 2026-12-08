@@ -5,7 +5,11 @@ package com.example.calendarevaht.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +45,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +55,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,7 +100,12 @@ fun HomeScreen(
     val holidaysByYear by hvm.holidays.collectAsState()
     val weather by hvm.weather.collectAsState()
     val today = remember { LocalDate.now() }
-    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    // Выбранный день переживает поворот экрана (сохраняем как номер дня от 1970 года)
+    val daySaver = Saver<LocalDate?, Long>(
+        save = { it?.toEpochDay() ?: -1L },
+        restore = { saved -> if (saved >= 0) LocalDate.ofEpochDay(saved) else null }
+    )
+    var selectedDay by rememberSaveable(stateSaver = daySaver) { mutableStateOf<LocalDate?>(null) }
 
     val context = LocalContext.current
     val settingsPrefs = remember { SettingsPreferences(context) }
@@ -166,7 +180,8 @@ fun HomeScreen(
                     Text(
                         settings.shiftPlace.ifBlank { "не задано" },
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (weather != null) {
@@ -181,8 +196,7 @@ fun HomeScreen(
                     }
                 }
                 IconButton(
-                    onClick = { hvm.refreshWeather() },
-                    modifier = Modifier.size(36.dp)
+                    onClick = { hvm.refreshWeather() }
                 ) {
                     Icon(
                         Icons.Default.Refresh,
@@ -245,13 +259,24 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(monthTitle, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                Spacer(Modifier.width(6.dp))
-                IconButton(onClick = onOpenSummaryCalendar, modifier = Modifier.size(32.dp)) {
+                Spacer(Modifier.width(2.dp))
+                // Подпись-подсказка: тут открывается календарь всего года и экспорт в PDF
+                TextButton(
+                    onClick = onOpenSummaryCalendar,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
                     Icon(
                         Icons.Default.DateRange,
                         contentDescription = "Открыть календарь на год",
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        "весь год",
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -261,75 +286,81 @@ fun HomeScreen(
             }
         }
 
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillToggle(
-                    text = "Моя вахта",
-                    selected = settings.showOnlyMine,
-                    onClick = { scope.launch { settingsPrefs.setShowOnlyMine(true) } }
-                )
-                PillToggle(
-                    text = "Все вахты",
-                    selected = !settings.showOnlyMine,
-                    onClick = { scope.launch { settingsPrefs.setShowOnlyMine(false) } }
-                )
-            }
+            PillToggle(
+                text = "Моя вахта",
+                selected = settings.showOnlyMine,
+                onClick = { scope.launch { settingsPrefs.setShowOnlyMine(true) } }
+            )
+            PillToggle(
+                text = "Все вахты",
+                selected = !settings.showOnlyMine,
+                onClick = { scope.launch { settingsPrefs.setShowOnlyMine(false) } }
+            )
             TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(TODAY_PAGE) } }) {
-                Text("Сегодня", style = MaterialTheme.typography.labelLarge)
+                Text("Сегодня", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
 
         Spacer(Modifier.height(8.dp))
 
         // --- Календарь месяца ---
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(380.dp),
-            key = { page -> page },
-            pageSpacing = 16.dp
-        ) { page ->
-            val month = startMonth.plusMonths(page.toLong())
-            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-            val absOffset = pageOffset.absoluteValue
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Клетка подстраивается под ширину экрана и масштаб шрифта
+            val cellSize = minOf((maxWidth - 32.dp) / 7f, 52.dp)
+            val gridHeight = cellSize * 6.9f + 44.dp
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        cameraDistance = 12f * density
-                        rotationY = pageOffset * 20f
-                        transformOrigin = TransformOrigin(
-                            pivotFractionX = if (pageOffset > 0) 1f else 0f,
-                            pivotFractionY = 0.5f
-                        )
-                        val scale = 1f - (absOffset * 0.08f).coerceIn(0f, 0.08f)
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = 1f - (absOffset * 0.5f).coerceIn(0f, 0.5f)
-                    }
-            ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth().height(gridHeight),
+                key = { page -> page },
+                pageSpacing = 16.dp
+            ) { page ->
+                val month = startMonth.plusMonths(page.toLong())
+                val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                val absOffset = pageOffset.absoluteValue
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    MonthGrid(
-                        month = month,
-                        today = today,
-                        templates = activeTemplates,
-                        workDaysMap = workDays,
-                        overridesHash = overridesHash,
-                        templatesHash = templatesHash,
-                        onDayClick = { date ->
-                            if (settings.showDayDetailsOnClick) {
-                                selectedDay = date
-                            }
+                        .graphicsLayer {
+                            cameraDistance = 12f * density
+                            rotationY = pageOffset * 20f
+                            transformOrigin = TransformOrigin(
+                                pivotFractionX = if (pageOffset > 0) 1f else 0f,
+                                pivotFractionY = 0.5f
+                            )
+                            val scale = 1f - (absOffset * 0.08f).coerceIn(0f, 0.08f)
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = 1f - (absOffset * 0.5f).coerceIn(0f, 0.5f)
                         }
-                    )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        MonthGrid(
+                            month = month,
+                            today = today,
+                            templates = activeTemplates,
+                            workDaysMap = workDays,
+                            overridesHash = overridesHash,
+                            templatesHash = templatesHash,
+                            cellSize = cellSize,
+                            onDayClick = { date ->
+                                if (settings.showDayDetailsOnClick) {
+                                    selectedDay = date
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -629,6 +660,7 @@ private fun MonthGrid(
     workDaysMap: Map<LocalDate, WorkDayInfo>,
     overridesHash: Int,
     templatesHash: Int,
+    cellSize: Dp,
     onDayClick: (LocalDate) -> Unit
 ) {
     val shiftsByDay = remember(month, templatesHash, overridesHash) {
@@ -686,7 +718,7 @@ private fun MonthGrid(
                     val dayNumber = cell - lead + 1
                     cell++
                     if (dayNumber !in 1..daysInMonth) {
-                        Spacer(Modifier.weight(1f).size(48.dp))
+                        Spacer(Modifier.size(cellSize))
                         return@repeat
                     }
                     val date = month.atDay(dayNumber)
@@ -709,6 +741,7 @@ private fun MonthGrid(
                             isWeekend = isWeekend,
                             isShortened = isShortened,
                             shifts = shiftsByDay[date]?.toList() ?: emptyList(),
+                            cellSize = cellSize,
                             onDayClick = { onDayClick(date) }
                         )
                     }

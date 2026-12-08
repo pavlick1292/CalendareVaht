@@ -29,12 +29,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -77,8 +83,9 @@ fun SettingsScreen(
     val message by vm.message.collectAsState()
     val options by vm.options.collectAsState()
 
-    var place by remember(settings.shiftPlace) { mutableStateOf(settings.shiftPlace) }
-    var hours by remember(settings.shiftHours) { mutableStateOf(settings.shiftHours.toString()) }
+    // Поля переживают поворот экрана; начальное значение — из настроек
+    var place by rememberSaveable { mutableStateOf(settings.shiftPlace) }
+    var hours by rememberSaveable { mutableStateOf(settings.shiftHours.toString()) }
 
     // Автоматический поиск при вводе города (с задержкой)
     LaunchedEffect(Unit) {
@@ -207,11 +214,13 @@ fun SettingsScreen(
                 Text(
                     "Сохранить часы",
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clickable {
                             val v = hours.toIntOrNull() ?: return@clickable
                             vm.saveHours(v)
                         }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                        // Кнопка-текст: высота не меньше 48dp, чтобы попадать пальцем
+                        .padding(vertical = 14.dp, horizontal = 4.dp),
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 14.sp
                 )
@@ -246,6 +255,86 @@ fun SettingsScreen(
                         checked = settings.showDayDetailsOnClick,
                         onCheckedChange = { vm.setShowDayDetails(it) }
                     )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // --- УВЕДОМЛЕНИЯ (НОВОЕ) ---
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val permissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { }
+        val askPermission: () -> Unit = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Уведомления", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("О начале вахты", fontSize = 14.sp)
+                        Text("Напомнить за день до первого рабочего дня", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = settings.notifyShiftStart,
+                        onCheckedChange = {
+                            vm.setNotifyShiftStart(it)
+                            if (it) askPermission()
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("О конце вахты", fontSize = 14.sp)
+                        Text("Напомнить за день до последнего рабочего дня", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = settings.notifyShiftEnd,
+                        onCheckedChange = {
+                            vm.setNotifyShiftEnd(it)
+                            if (it) askPermission()
+                        }
+                    )
+                }
+
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        askPermission()
+                        if (!com.example.calendarevaht.notify.ShiftNotifyChecker.notifyTest(context)) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Разрешите уведомления в настройках Android",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
+                ) {
+                    Text("Проверить уведомление", fontSize = 12.sp)
                 }
             }
         }

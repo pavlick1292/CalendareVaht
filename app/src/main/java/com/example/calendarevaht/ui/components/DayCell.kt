@@ -21,8 +21,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.calendarevaht.domain.ShiftEntry
@@ -41,6 +43,7 @@ fun DayCell(
     isWeekend: Boolean,
     isShortened: Boolean,
     isToday: Boolean = false,
+    cellSize: Dp = 48.dp,
     onDayClick: () -> Unit = {}
 ) {
     val palette = appPalette
@@ -57,7 +60,7 @@ fun DayCell(
 
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(cellSize)
             .clip(shape)
             .background(baseColor)
             .then(if (isToday) Modifier.border(2.dp, palette.today, shape) else Modifier)
@@ -109,8 +112,14 @@ fun DayCell(
         val shadow: Shadow?
 
         if (onShift) {
-            textColor = palette.onShiftText
-            shadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(1f, 1f), blurRadius = 2f)
+            // На светлых цветах вахты белый текст не читается — берём тёмный
+            val lightCell = baseColor.luminance() > 0.55f
+            textColor = if (lightCell) Color(0xE6000000) else palette.onShiftText
+            shadow = if (lightCell) null else Shadow(
+                color = Color.Black.copy(alpha = 0.6f),
+                offset = Offset(1f, 1f),
+                blurRadius = 2f
+            )
         } else {
             textColor = when {
                 isHoliday -> palette.holiday
@@ -122,7 +131,7 @@ fun DayCell(
 
         Text(
             text = date.dayOfMonth.toString(),
-            fontSize = 17.sp,
+            fontSize = (cellSize.value * 0.35f).sp,
             fontWeight = if (isToday || isHoliday || isWeekend) FontWeight.Bold else FontWeight.Medium,
             color = textColor,
             style = TextStyle(shadow = shadow)

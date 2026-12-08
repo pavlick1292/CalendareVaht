@@ -13,8 +13,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +47,7 @@ fun CalendarScreen(
     val settings by settingsPrefs.settings.collectAsState(initial = AppSettings())
     val scope = rememberCoroutineScope()
 
-    var showExportDialog by remember { mutableStateOf(false) }
+    var showExportDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -365,63 +367,66 @@ private fun MonthMiniGrid(
 
                         val uniqueShiftColors = shifts.map { Color(it.color) }.distinct().take(3)
 
+                        val cellShape = RoundedCornerShape(3.dp)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .aspectRatio(0.85f),
+                                .aspectRatio(1f)
+                                .padding(1.dp)
+                                .background(
+                                    when {
+                                        uniqueShiftColors.isNotEmpty() ->
+                                            uniqueShiftColors.first().copy(alpha = 0.22f)
+                                        isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                        else -> Color.Transparent
+                                    },
+                                    shape = cellShape
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            // 1. НЕЙТРАЛЬНЫЙ ФОН ДЛЯ ДНЕЙ ВАХТЫ
-                            if (uniqueShiftColors.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .background(
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                                            shape = RoundedCornerShape(4.dp)
-                                        )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(bottom = if (uniqueShiftColors.isNotEmpty()) 2.dp else 0.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = dayIndex.toString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    color = textColor,
+                                    fontWeight = if (isHoliday || isWeekend || isShortened || isToday) FontWeight.Bold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1
                                 )
                             }
 
-                            // 2. Подсветка текущего дня
-                            if (isToday) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                                        .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                                )
-                            }
-
-                            // 3. Цифра дня
-                            Text(
-                                text = dayIndex.toString(),
-                                fontSize = 11.sp,
-                                color = textColor,
-                                fontWeight = if (isHoliday || isWeekend || isShortened || isToday) FontWeight.Bold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-
-                            // 4. ЦВЕТНАЯ ПОЛОСКА
+                            // Полоска цвета вахты: несколько цветов делят низ клетки
                             if (uniqueShiftColors.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .fillMaxWidth(0.8f)
-                                        .height(3.dp)
-                                        .padding(bottom = 1.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                        .fillMaxWidth()
+                                        .height(2.dp)
                                 ) {
                                     uniqueShiftColors.forEach { color ->
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .fillMaxHeight()
-                                                .background(color, RoundedCornerShape(1.dp))
+                                                .background(color)
                                         )
                                     }
                                 }
+                            }
+
+                            if (isToday) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .border(1.dp, MaterialTheme.colorScheme.primary, cellShape)
+                                )
                             }
                         }
                     } else {
@@ -466,7 +471,7 @@ private fun ExportOptionsDialog(
         },
         confirmButton = {
             Button(onClick = { onExport(isLandscape, withStats) }) {
-                Text("Сформировать")
+                Text("Создать PDF")
             }
         },
         dismissButton = {
